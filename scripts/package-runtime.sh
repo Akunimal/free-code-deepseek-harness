@@ -230,18 +230,8 @@ node "$ROOT/scripts/verify-conversation-bundle.mjs" "$OUT/dsh"
 # Phoenix is a desktop runtime dependency, not part of the separately
 # downloaded DSH closure. Keep its staged binary/receipt alongside static
 # resources and verify that exact payload before updating dependency hashes.
-# The Windows release owns its OCR runtime. The helper copies only the native
-# executable/DLLs and language data, and fails closed when a release build host
-# does not provide the expected Tesseract installation.
-if [[ "${DSH_TARGET_OS:-$(node -p 'process.platform')}" == "win32" ]]; then
-  node "$ROOT/scripts/package-tesseract.mjs" "$OUT/tesseract" --required
-else
-  remove_tree "$OUT/tesseract"
-fi
-# Remove any payload left by an older build; the desktop no longer ships the
-# retired Perplexity or Gemini bridges. The allowlisted copy above prevents
-# stale generated resources from being reintroduced into the release.
-remove_tree "$OUT/perplexity-api" "$OUT/gemini-web2api" "$OUT/dsh/gemini-web2api"
+# Remove any legacy OCR or retired bridge payloads.
+remove_tree "$OUT/tesseract" "$OUT/perplexity-api" "$OUT/gemini-web2api" "$OUT/dsh/gemini-web2api"
 
 UPSTREAM_COMMIT=""
 if [[ -f "$VENDOR/.upstream-commit" ]]; then

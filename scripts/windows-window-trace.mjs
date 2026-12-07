@@ -66,7 +66,7 @@ function checkVisibleWindows(targetPid) {
   }
 
   // In global mode, only flag DSH-related processes (not all windows)
-  const DSH_PROCESS_NAMES = /node|opencode|dsh|tesseract|tor|uvx|uv\.exe|free-search|serena|python.*mcp/i
+  const DSH_PROCESS_NAMES = /node|opencode|dsh|tor|uvx|uv\.exe|free-search|serena|python.*mcp/i
 
   for (const p of procs) {
     if (p.MainWindowHandle && p.MainWindowHandle !== '0' && p.MainWindowTitle) {

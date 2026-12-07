@@ -91,11 +91,6 @@ const HEADLESS_RUNTIME_CHECKS = [
     verify: source => /stdio:\s*\['pipe',\s*'pipe',\s*'pipe'\],[\s\S]{0,80}windowsHide:\s*true/u.test(source),
   },
   {
-    path: 'packages/llm/llm/lib/index.js',
-    description: 'OCR worker child starts without a console window',
-    verify: source => source.includes('windowsHide: true'),
-  },
-  {
     path: 'native/system/packages/entry/lib/index.js',
     description: 'native Linux system probe remains headless if invoked on Windows',
     verify: source => source.includes('windowsHide: true'),

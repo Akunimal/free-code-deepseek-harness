@@ -4,7 +4,6 @@ import type {
   IpcPayloads,
   ModelCatalog,
   ModelCatalogRefreshState,
-  OcrResult,
   EmbeddedMcpState,
   McpRuntimeStatus,
 } from '@freecode/shared-types';
@@ -21,8 +20,6 @@ const IpcChannels = {
   mcpStatus: 'mcp:status',
   harnessRestart: 'harness:restart',
   localeSet: 'locale:set',
-  ocrExtract: 'ocr:extract',
-  ocrStatus: 'ocr:status',
 } as const;
 
 /**
@@ -68,14 +65,8 @@ const api: FreeCodeApi = {
     set: (locale: 'zh' | 'en' | 'es'): Promise<void> =>
       ipcRenderer.invoke(IpcChannels.localeSet, { locale }),
   },
-  ocr: {
-    status: (): Promise<{ available: boolean; binaryPath: string | null }> =>
-      ipcRenderer.invoke(IpcChannels.ocrStatus),
-    extract: (imageBase64: string, lang?: string): Promise<OcrResult> =>
-      ipcRenderer.invoke(IpcChannels.ocrExtract, { imageBase64, lang }),
-  },
 };
 
 contextBridge.exposeInMainWorld('freecode', api);
 
-export type { FreeCodeApi, IpcPayloads, ModelCatalog, ModelCatalogRefreshState, OcrResult, EmbeddedMcpState, McpRuntimeStatus };
+export type { FreeCodeApi, IpcPayloads, ModelCatalog, ModelCatalogRefreshState, EmbeddedMcpState, McpRuntimeStatus };

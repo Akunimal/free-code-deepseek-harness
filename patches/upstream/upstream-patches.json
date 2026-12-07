@@ -140,20 +140,6 @@
       "vendorOnly": true
     },
     {
-      "file": "120-freecode-ocr-fallback.patch",
-      "order": 120,
-      "owner": "freecode",
-      "description": "Bounded Tesseract fallback for text-only image paths",
-      "seam": "packages/fs/tool-fs + packages/llm/llm",
-      "contractTests": [
-        "packages/fs/tool-fs/tests/read-image.spec.ts",
-        "packages/llm/llm/tests/content.spec.ts",
-        "packages/llm/llm/tests/service.spec.ts",
-        "packages/llm/llm/tests/ocr.spec.ts"
-      ],
-      "vendorOnly": true
-    },
-    {
       "file": "130-freecode-mcp-status-channel.patch",
       "order": 130,
       "owner": "freecode",

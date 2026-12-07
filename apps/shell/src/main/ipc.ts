@@ -9,7 +9,6 @@ import {
 } from '@freecode/shared-types';
 import { ShellRuntime } from './runtime.js';
 import { refreshModels } from './model-refresher.js';
-import { isOcrAvailable, extractText } from './ocr.js';
 import { z } from 'zod';
 import { ensureEmbeddedMcpConfig, setEmbeddedMcpEnabled } from './mcp-home.js';
 import type { ModelCatalogRefreshStateStore } from './model-refresh-state.js';
@@ -18,10 +17,6 @@ const PoolResizePayloadSchema = z.object({ size: z.number().int().min(1).max(16)
 const LocaleSetPayloadSchema = z.object({ locale: z.enum(['zh', 'en', 'es']) });
 const PoolRestartWorkerPayloadSchema = z.object({ id: z.string().min(1).max(128) });
 const McpSetEnabledPayloadSchema = z.object({ id: z.string().min(1).max(64), enabled: z.boolean() });
-const OcrPayloadSchema = z.object({
-  imageBase64: z.string().min(1).max(36_000_000),
-  lang: z.string().regex(/^[a-z]{3}(?:\+[a-z]{3})*$/u).optional(),
-});
 
 /**
  * IPC contract — zod-validated channel handlers exposed to the renderer
@@ -147,26 +142,6 @@ export function registerIpc(deps: IpcDeps): () => void {
     deps.setLocale(parsed.locale);
   });
 
-  // ocr:status — check if Tesseract is available
-  handle(IpcChannels.ocrStatus, () => ({
-    available: isOcrAvailable(),
-    binaryPath: null, // not exposed to renderer for security
-  }));
-
-  // ocr:extract — extract text from a bounded base64-encoded image. The
-  // canonical round-trip check rejects malformed base64 instead of silently
-  // turning it into a different/empty image.
-  handle(IpcChannels.ocrExtract, async (_e, payload: unknown) => {
-    const parsed = OcrPayloadSchema.parse(payload);
-    const buffer = Buffer.from(parsed.imageBase64, 'base64');
-    if (buffer.length === 0 || buffer.length > 25 * 1024 * 1024) throw new Error('OCR image exceeds the 25MB limit');
-    if (buffer.toString('base64').replace(/=+$/u, '') !== parsed.imageBase64.replace(/=+$/u, '')) {
-      throw new Error('OCR image payload is not valid base64');
-    }
-    return extractText(buffer, { lang: parsed.lang });
-  });
-
-
   return () => {
     ipcMain.removeHandler(IpcChannels.modelsRefresh);
     ipcMain.removeHandler(IpcChannels.modelsGetRefreshState);
@@ -176,8 +151,6 @@ export function registerIpc(deps: IpcDeps): () => void {
     ipcMain.removeHandler(IpcChannels.mcpSetEnabled);
     ipcMain.removeHandler(IpcChannels.mcpOpenConfig);
     ipcMain.removeHandler(IpcChannels.localeSet);
-    ipcMain.removeHandler(IpcChannels.ocrExtract);
-    ipcMain.removeHandler(IpcChannels.ocrStatus);
     offMcpStatus();
     offCatalogRefreshState();
   };

@@ -58,13 +58,7 @@ export interface ShellRuntime {
 
 export async function createShellRuntime(cfg: ShellRuntimeConfig): Promise<ShellRuntime> {
   void retireRemovedRuntime(cfg.userDataDir).catch(error => cfg.log?.('warn', 'retired runtime cleanup deferred', { error: String(error) }));
-  const ocrEnv: Record<string, string> = process.platform === 'win32'
-    ? {
-        FREECODE_TESSERACT_PATH: join(cfg.resourcesDir, 'tesseract', 'tesseract.exe'),
-        FREECODE_TESSDATA_PREFIX: join(cfg.resourcesDir, 'tesseract', 'tessdata'),
-      }
-    : {};
-  let mcpEnv: Record<string, string> = { FREECODE_WEB_MODE: '1', ...ocrEnv };
+  let mcpEnv: Record<string, string> = { FREECODE_WEB_MODE: '1' };
   const mcpHome = join(cfg.userDataDir, 'dsh-home');
   let mcpCatalog: EmbeddedMcpState = { configPath: join(mcpHome, 'mcp', 'servers.json'), servers: [] };
   const mcpStatuses = new Map<string, McpRuntimeStatus>();
@@ -129,7 +123,6 @@ export async function createShellRuntime(cfg: ShellRuntimeConfig): Promise<Shell
       // protocol only when the desktop shell opts in, so tray state reflects
       // real initialize -> tools/list -> registration evidence.
       FREECODE_MCP_STATUS_STREAM: 'stderr',
-      ...ocrEnv,
     };
     // This is only the persisted catalog becoming available. The actual MCP
     // readiness contract is initialize -> tools/list -> schema validation and
@@ -209,7 +202,6 @@ export async function createShellRuntime(cfg: ShellRuntimeConfig): Promise<Shell
       mcpEnv = {
         ...embeddedMcpEnvironment(state),
         FREECODE_UVX_COMMAND: cfg.uvxCommand ?? 'uvx',
-        ...ocrEnv,
       };
       supervisor.updateExtraEnv({
         ...cfg.extraEnv,
