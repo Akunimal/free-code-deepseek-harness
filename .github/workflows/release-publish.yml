@@ -1,36 +1,113 @@
-# Publish the dsh release sequence to npm. This workflow is manual-only
-# (workflow_dispatch) and intentionally does not listen to pull_request or push:
-# publication must always be an explicit, reviewed act from a dsh-v* tag, and it
-# must never appear as a PR check. It repacks the current tree before publishing
-# so the bytes uploaded are exactly what this dispatch produced.
+# Publish the dsh release sequence to npm and dispatch any selected companion
+# releases from the same tag. Each companion owns its approval and retry.
 name: Release publish (dsh)
 
 on:
   workflow_dispatch:
+    inputs:
+      cua_macos_run_id:
+        description: 'macOS CUA helper run ID，留空复用源码逐字节一致的产物，无匹配则构建'
+        type: string
+        required: false
+        default: ''
+      skip-tag-check:
+        description: Skip release tag validation for the selected ref; other publication checks still apply.
+        type: boolean
+        required: false
+        default: false
+      publish-python:
+        description: Publish the Python SDK and runtime to public PyPI from the selected dsh-v* tag.
+        type: boolean
+        default: false
+      deploy-docs:
+        description: Deploy the documentation site from the selected dsh-v* tag.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 env:
-  PRIMARY_NODE_VERSION: '24'
+  PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
+  dispatch-python:
+    name: Start Python release
+    if: inputs.publish-python && startsWith(github.ref, 'refs/tags/dsh-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Release (Python)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/python-release.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME" -F 'inputs[publish]=true' --jq '.html_url // empty')
+          test -n "$run_url" || {
+            echo "::error::GitHub returned no Python release run URL. Check Release (Python) before dispatching again."
+            exit 1
+          }
+          printf 'Started [Release (Python)](%s) for `%s`.\n' "$run_url" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+
+  dispatch-docs:
+    name: Start documentation deployment
+    if: inputs.deploy-docs && startsWith(github.ref, 'refs/tags/dsh-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Deploy documentation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/docs-pages.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME" --jq '.html_url // empty')
+          test -n "$run_url" || {
+            echo "::error::GitHub returned no documentation deployment run URL. Check Deploy documentation before dispatching again."
+            exit 1
+          }
+          printf 'Started [Deploy documentation](%s) for `%s`.\n' "$run_url" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+
+  cua-helper-macos:
+    if: startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check
+    uses: ./.github/workflows/cua-helper-package-macos.yml
+    with:
+      reuse: true
+      preset: production
+      cua_macos_run_id: ${{ inputs.cua_macos_run_id }}
+
+  cua-helper-windows:
+    if: startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check
+    uses: ./.github/workflows/cua-helper-package-windows.yml
+
   pack:
     name: Pack npm tarballs
+    needs: [cua-helper-macos, cua-helper-windows]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     steps:
       # Complete history: the release scripts read tags.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5.0.0
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
 
@@ -42,7 +119,7 @@ jobs:
           store_path=$(PNPM_CONFIG_STORE_DIR="$store_root" pnpm store path --silent)
           echo "path=$store_path" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
@@ -55,11 +132,58 @@ jobs:
       - name: Verify release version
         env:
           RELEASE_PUBLISH: 'true'
-        run: pnpm run release:verify --family dsh
+        run: pnpm run release:verify --family dsh ${{ inputs.skip-tag-check && '--skip-tag-check' || '' }}
+
+      - name: Download selected macOS CUA helper
+        uses: actions/download-artifact@v8.0.1
+        with:
+          artifact-ids: ${{ needs.cua-helper-macos.outputs.artifact-id }}
+          run-id: ${{ needs.cua-helper-macos.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: dist/cua-helper
+
+      - name: Download Windows CUA helper
+        uses: actions/download-artifact@v8.0.1
+        with:
+          artifact-ids: ${{ needs.cua-helper-windows.outputs.artifact-id }}
+          run-id: ${{ needs.cua-helper-windows.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: dist/cua-helper-windows
 
       - name: Build
-        run: pnpm run build:official
+        run: pnpm run build:official --serial
 
+      - name: Stage verified macOS helper applications
+        env:
+          CUA_EXPECTED_BUILD_KEY: ${{ needs.cua-helper-macos.outputs.build-key }}
+        run: |
+          mkdir dist/cua-helper/extracted
+          tar -xzf dist/cua-helper/cua-helper.tgz -C dist/cua-helper/extracted
+          pnpm exec tsx scripts/cua-helper/stage.ts --from dist/cua-helper/extracted
+
+      - name: Stage Windows CUA helper
+        run: |
+          dest=packages/experimental/cua-windows/native/bin/win-x64
+          test ! -e "$dest"
+          mkdir -p "$dest"
+          unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"
+          test -f "$dest/dsh-cua-windows.exe"
+
+      - name: Record CUA helper builds and publication retry instructions
+        env:
+          CUA_MACOS_RUN_ID: ${{ needs.cua-helper-macos.outputs.run-id }}
+          CUA_MACOS_ARTIFACT_ID: ${{ needs.cua-helper-macos.outputs.artifact-id }}
+          CUA_WINDOWS_RUN_ID: ${{ needs.cua-helper-windows.outputs.run-id }}
+          CUA_WINDOWS_ARTIFACT_ID: ${{ needs.cua-helper-windows.outputs.artifact-id }}
+        run: |
+          {
+            printf '采用 macOS CUA helper 构建 run ID `%s`，artifact ID `%s`。\n\n' "$CUA_MACOS_RUN_ID" "$CUA_MACOS_ARTIFACT_ID"
+            printf '采用 Windows CUA helper 构建 run ID `%s`，artifact ID `%s`。\n\n' "$CUA_WINDOWS_RUN_ID" "$CUA_WINDOWS_ARTIFACT_ID"
+            printf '%s\n\n' 'npm 部分发布失败时，只重跑 Publish to npm job，复用原 dsh-npm-tarballs；不要重跑全部 job。'
+            printf '需要重新打包时，可留空自动查找，或填写 `cua_macos_run_id=%s` 指定该 helper；源码和构建配置必须匹配。\n' "$CUA_MACOS_RUN_ID"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # pnpm's default scheduler width; the recorded publish order drives publication.
       - name: Pack release tarballs
         run: pnpm run release:pack --family dsh --out dist/npm
 
@@ -82,7 +206,7 @@ jobs:
       - name: Verify packed install
         run: pnpm run release:verify-packed-install --family dsh --from dist/npm --from dist/npm-vendor --from dist/npm-landlock
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.1
         with:
           name: dsh-npm-tarballs
           path: dist/npm/*
@@ -104,15 +228,15 @@ jobs:
     steps:
       # Checkout and install carry the release scripts only. There is no build
       # step: publication uploads the bytes the pack job produced.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5.0.0
         with:
           dest: ${{ runner.temp }}/setup-pnpm
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           registry-url: https://registry.npmjs.org
@@ -120,7 +244,7 @@ jobs:
       - name: Install (immutable, no package scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.1
         with:
           name: dsh-npm-tarballs
           path: dist/npm

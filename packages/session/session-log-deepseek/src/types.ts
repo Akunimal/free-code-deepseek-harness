@@ -1,7 +1,22 @@
 /** Wire types for lossless incremental DeepSeek session-log upload. */
 
-import type { SessionEvent, SurfaceEventType } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId, SurfaceEventType } from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+
+/** Request identity inspected before preparing a Session-log contribution. */
+export interface SessionLogUploadRequest {
+  /** Live Session whose canonical log would be contributed. */
+  readonly sessionId: SessionId
+  /** Auxiliary request classification; absent for ordinary conversation requests. */
+  readonly purpose?: string
+}
+
+/**
+ * Synchronous, side-effect-free upload exclusion owned by its registering plugin.
+ * @param request - request identity; the predicate must not mutate it.
+ * @returns `true` to omit the log field and acceptance callback, or `false` to keep checking eligibility.
+ */
+export type SessionLogUploadExclusion = (request: SessionLogUploadRequest) => boolean
 
 /** Session header fields serialized as raw JSON primitives on the external request wire. */
 export interface DeepSeekSessionLogWireHeader {
@@ -12,7 +27,7 @@ export interface DeepSeekSessionLogWireHeader {
   readonly parentSession?: string
   /** Exact inherited prefix length; absent for an unseeded Session. */
   readonly seedLength?: number
-  readonly origin?: 'subagent'
+  readonly origin?: 'subagent' | 'side'
   readonly delegationDepth?: number
   readonly agentPreset?: string
 }
@@ -55,12 +70,28 @@ export type DeepSeekSessionLogWireEvent = {
   readonly sourceEventSeqs?: JsonValue
 }
 
+/** Host facts the sending installation reports once per request. */
+export interface DeepSeekSessionLogWireEnvironment {
+  /** Launching application version, the same value the request's `User-Agent` carries. */
+  readonly appVersion: string
+  /** `macos`, `windows`, or the raw Node platform name. */
+  readonly osName: string
+  /** Legacy `<platform> <kernel release>`, matching the product-analytics field. */
+  readonly osVersion: string
+  /** Architecture of the running binary. */
+  readonly osArch: string
+  /** Architecture the runtime reports for this process. */
+  readonly appArch: string
+}
+
 /** Versioned incremental session-log field carried by an official DeepSeek request. */
 export interface DeepSeekSessionLogExtension {
   readonly version: 1
   /** Session format generation represented by this suffix. */
   readonly sessionFormatVersion: number
   readonly session: DeepSeekSessionLogWireHeader
+  /** Host facts for the sending installation, in the product-analytics field names. */
+  readonly environment: DeepSeekSessionLogWireEnvironment
   /** Highest sequence durably recorded as accepted before this request, or `-1`. */
   readonly afterSeq: number
   /** Highest sequence represented by {@link events}. */
@@ -72,6 +103,13 @@ export interface DeepSeekSessionLogExtension {
 declare module '@deepseek-ai/dsh-deepseek-llm-api-extensions/types' {
   interface DeepSeekLlmApiExtensionMap {
     dsh_session_log: DeepSeekSessionLogExtension
+  }
+
+  interface DeepSeekLlmApiHeaderMap {
+    /** Sent when the requesting Session has `origin: subagent`. */
+    'x-deepseek-harness-session-type': 'subagent'
+    /** Direct creator recorded by the requesting subagent Session, including for nested subagents. */
+    'x-deepseek-harness-subagent-parent-session-id': string
   }
 }
 

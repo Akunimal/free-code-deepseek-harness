@@ -76,6 +76,20 @@ describe('TrajectoryTurn', () => {
 })
 
 describe('deriveTrajectoryLayout', () => {
+  it('marks an interrupted assistant as failed while retaining its output', () => {
+    const turns = deriveTrajectoryLayout({
+      nodes: [{
+        kind: 'assistant', seq: 3, time: 3_000, turn: 1, step: 1,
+        blocks: [{ kind: 'text', text: 'cut short' }], interrupted: true,
+      }],
+      partial: null,
+      runningCalls: [],
+    })
+    expect(turns[0]?.groups[0]?.cells).toMatchObject([{
+      kind: 'message', isError: true, outputDetail: 'cut short',
+    }])
+  })
+
   it.each(['tool-addition', 'tool-removal'] as const)('names a single %s without detail content', (type) => {
     const nodes: ConversationNode[] = [{
       kind: 'context', seq: 1, time: 1_000,
@@ -157,39 +171,53 @@ describe('deriveTrajectoryLayout', () => {
   })
 
   it('appends a streaming partial without rebuilding unaffected finalized turns', () => {
-    const nodes = [{
+    const nodes: ConversationNode[] = [{
       kind: 'assistant', seq: 2, time: 2_000, turn: 1, step: 1,
       blocks: [{ kind: 'text', text: 'finalized' }],
-    }] as unknown as LegacyConversationSlice['nodes']
+    }, {
+      kind: 'user', seq: 4, time: 3_100,
+      content: [{ type: 'text', text: 'Continue' }], source: null,
+    }]
     const partial = {
       turn: 2,
       step: 1,
       blocks: [{ kind: 'reasoning' as const, text: 'streaming' }],
+      timing: { stepStartTime: 3_000, firstTokenTime: 3_200 },
     }
-    const request = {
+    const request: RequestView = {
       purpose: 'assistant', startSeq: 3, turn: 2, step: 1,
       startedAt: 3_000, completedAt: null, status: 'running',
-    } as unknown as RequestView
+    }
     const base = deriveTrajectoryLayout({
       nodes,
       partial: { ...partial, blocks: [] },
       requests: [request],
       runningCalls: [],
     })
-    expect(base).toHaveLength(1)
+    expect(base).toHaveLength(2)
+    expect(base[1]?.groups[0]?.cells).toMatchObject([{ kind: 'user', previewMarkdown: 'Continue' }])
 
-    const streamed = appendTrajectoryPartialLayout(base, partial, 1)
+    const streamed = appendTrajectoryPartialLayout(base, partial, 2)
 
     expect(streamed[0]).toBe(base[0])
     expect(streamed).toHaveLength(2)
     expect(streamed[1]?.groups[0]?.cells).toMatchObject([{
-      index: 2,
+      index: 2, kind: 'user', previewMarkdown: 'Continue',
+    }, {
+      index: 3,
       kind: 'message',
       text: '',
       previewMarkdown: 'streaming',
       timeSeconds: null,
+      startedAt: 3_000,
+      assistantMetrics: {
+        timingRecorded: true,
+        stepStartTime: 3_000,
+        firstTokenTime: 3_200,
+        completedTime: null,
+      },
     }])
-    expect(streamed[1]?.groups[0]?.cells[0]?.requestOnly).toBeUndefined()
+    expect(streamed[1]?.groups[0]?.cells[1]?.requestOnly).toBeUndefined()
   })
 
   it('replaces a running-call placeholder with the matching streamed tool call', () => {
@@ -288,7 +316,7 @@ describe('deriveTrajectoryLayout', () => {
     ])
   })
 
-  it('places steering in its resolved step instead of the turn-opening Message group', () => {
+  it('places opening and steering inputs in their respective consuming steps', () => {
     const nodes = [
       { kind: 'user', seq: 1, time: 1_000, content: [{ type: 'text', text: 'start' }], source: null },
       {
@@ -323,9 +351,13 @@ describe('deriveTrajectoryLayout', () => {
 
     expect(turns).toHaveLength(1)
     expect(turns[0]?.groups.map(group => group.title)).toEqual([
-      'Message', 'Step 1', 'Step 2',
+      'Step 1', 'Step 2',
     ])
-    expect(turns[0]?.groups[2]?.cells).toMatchObject([
+    expect(turns[0]?.groups[0]?.cells).toMatchObject([
+      { kind: 'user', previewMarkdown: 'start' },
+      { kind: 'message', previewMarkdown: 'first step' },
+    ])
+    expect(turns[0]?.groups[1]?.cells).toMatchObject([
       { kind: 'user', previewMarkdown: 'change direction', sourceSeq: 3 },
       { kind: 'message', previewMarkdown: 'second step', sourceSeq: 4 },
     ])
@@ -437,6 +469,90 @@ describe('deriveTrajectoryLayout', () => {
     }])
   })
 
+  it.each([
+    ['logged inside the requesting turn', 12],
+    ['logged before the earlier turns', 1],
+  ])('keeps earlier turns before the turn that issues the first request: initial prompt %s', (_label, promptSeq) => {
+    // Turn 1 was written without a model request, as an imported conversation is.
+    const nodes: ConversationNode[] = [
+      { kind: 'user', seq: 3, time: 1_000, content: [{ type: 'text', text: 'imported question' }], source: null },
+      {
+        kind: 'assistant', seq: 4, time: 2_000, turn: 1, step: 1,
+        blocks: [{ kind: 'text', text: 'imported answer' }],
+      },
+      { kind: 'user', seq: 9, time: 5_000, content: [{ type: 'text', text: 'follow-up' }], source: null },
+      {
+        kind: 'context', seq: 10, time: 5_100, content: [{ type: 'text', text: 'environment' }], source: null,
+        producer: { role: 'inject', label: 'environment' }, form: null,
+      },
+      {
+        kind: 'assistant', seq: 13, time: 6_000, turn: 2, step: 1,
+        blocks: [{ kind: 'text', text: 'continued' }],
+      },
+    ]
+
+    const turns = deriveTrajectoryLayout({
+      nodes,
+      partial: null,
+      runningCalls: [],
+      requests: [{
+        purpose: 'assistant', turn: 2, step: 1, startSeq: 11, startedAt: 5_200, completedAt: 6_000,
+        status: 'complete',
+        prompt: { config: { provider: 'test', model: 'test' }, system: 'Be helpful.', tools: [] },
+        promptChange: { seq: promptSeq, time: 5_300, kind: 'initial' },
+      }],
+    })
+
+    expect(turns.map(turn => turn.turn)).toEqual([1, 2])
+    expect(turns.map(turn => turn.groups.flatMap(group =>
+      group.cells.map(cell => [cell.index, cell.kind, cell.previewMarkdown ?? cell.text])))).toEqual([
+      [[1, 'user', 'imported question'], [2, 'message', 'imported answer']],
+      [
+        [3, 'system', 'Initial System Prompt'],
+        [4, 'user', 'follow-up'],
+        [5, 'context', 'environment'],
+        [6, 'message', 'continued'],
+      ],
+    ])
+  })
+
+  it('keeps a turn that ended before its first request ahead of the turn that issues it', () => {
+    const nodes: ConversationNode[] = [
+      { kind: 'user', seq: 2, time: 1_000, content: [{ type: 'text', text: 'failed before a request' }], source: null },
+      { kind: 'user', seq: 6, time: 5_000, content: [{ type: 'text', text: 'retry' }], source: null },
+      {
+        kind: 'assistant', seq: 9, time: 6_000, turn: 2, step: 1,
+        blocks: [{ kind: 'text', text: 'answered' }],
+      },
+    ]
+    const data = EMPTY_LOCATION_DATA
+    const eventLocations = new Map<number, ConversationLocation>([[2, {
+      kind: 'turn',
+      turn: { turn: 1, start: undefined, end: undefined, status: 'closed', steps: [], data },
+    }]])
+
+    const turns = deriveTrajectoryLayout({
+      nodes,
+      eventLocations,
+      partial: null,
+      runningCalls: [],
+      requests: [{
+        purpose: 'assistant', turn: 2, step: 1, startSeq: 7, startedAt: 5_200, completedAt: 6_000,
+        status: 'complete',
+        prompt: { config: { provider: 'test', model: 'test' }, system: 'Be helpful.', tools: [] },
+        promptChange: { seq: 8, time: 5_300, kind: 'initial' },
+      }],
+    })
+
+    expect(turns.map(turn => [
+      turn.turn,
+      turn.groups.flatMap(group => group.cells.map(cell => [cell.index, cell.kind])),
+    ])).toEqual([
+      [1, [[1, 'user']]],
+      [2, [[2, 'system'], [3, 'user'], [4, 'message']]],
+    ])
+  })
+
   it('keeps usage and a meaningful summary when assistant has no text block', () => {
     const nodes = [
       {
@@ -490,8 +606,7 @@ describe('deriveTrajectoryLayout', () => {
       // A landed compaction renders no cell, but is still a real log position,
       // so it moves the cursor after the visible context row.
       {
-        kind: 'compaction', seq: 5, time: 9_500, summary: 'checkpoint facts',
-        summaryEventSeq: 4, shadowedItemCount: 2, shadowedTokenCount: 100,
+        kind: 'compaction', seq: 5, summaryEventSeq: 4, time: 9_500, shadowedItemCount: 2, shadowedTokenCount: 100,
       },
       {
         kind: 'assistant', seq: 6, time: 10_000, turn: 1, step: 0,
@@ -569,6 +684,32 @@ describe('run_code sub-dispatch cells', () => {
       text: 'bash', previewMarkdown: '{"x":1}', timeSeconds: 1,
     })
     expect(cells[3]).toMatchObject({ timeSeconds: 0.5 })
+  })
+
+  it.each([true, false])('retains every failed sub-call text block with structured error present: %s', (withError) => {
+    const sub = {
+      ...settledSub(1, 'read', 6_300, 7_300),
+      isError: true,
+      ...(withError ? { error: { name: 'ToolError', code: 'ENOENT' } } : {}),
+      content: [{ type: 'text' as const, text: 'missing.txt does not exist' }, { type: 'text' as const, text: 'Check the file path.\n' }],
+    }
+    const turns = deriveTrajectoryLayout({ nodes: withSubCalls([sub]), partial: null, runningCalls: [] })
+    const cell = turns[0]!.groups.flatMap(group => group.cells).find(cell => cell.kind === 'subtool')
+    expect(cell).toMatchObject({
+      isError: true, resultPreviewMarkdown: 'missing.txt does not exist',
+      outputDetail: 'missing.txt does not exist\nCheck the file path.\n',
+      outputBlocks: sub.content.map(block => ({ type: 'text', content: block.text })),
+    })
+  })
+
+  it('keeps structured failure details when an interrupted tool has no output', () => {
+    const sub = {
+      ...settledSub(1, 'read', 6_300, 7_300),
+      isError: true, error: { name: 'Interrupted', code: 'interrupted' }, content: [],
+    }
+    const turns = deriveTrajectoryLayout({ nodes: withSubCalls([sub]), partial: null, runningCalls: [] })
+    expect(turns[0]!.groups.flatMap(group => group.cells).find(cell => cell.kind === 'subtool'))
+      .toMatchObject({ isError: true, result: 'interrupted', outputDetail: 'Interrupted: interrupted' })
   })
 
   it('a running (unsettled) sub-call renders a subtool cell with blank time', () => {

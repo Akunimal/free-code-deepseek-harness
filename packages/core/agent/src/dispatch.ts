@@ -118,10 +118,10 @@ export function agentEvents(ctx: Context, agent: Agent, carrier: Scoped<Agent> =
     ({ ...payload, agent } as PayloadOf<K>)
   return {
     emit(name, payload) {
-      // Cordis emit invokes callbacks through Array.map: one synchronous throw
-      // starves later listeners, and returned promises are discarded. Agent
-      // notifications are non-vetoing, so resolve the same filtered callback
-      // set ourselves and contain both failure modes independently.
+      // `emit()` runs every listener but throws an AggregateError for any that
+      // fails, and logs rejected listener promises. Agent notifications are
+      // non-vetoing, so resolve the same filtered callback set ourselves and
+      // contain both failure modes independently.
       const args: unknown[] = [carrier, name, fused(payload)]
       const callbacks = ctx.events.dispatch('emit', args)
       for (const callback of callbacks) {
@@ -165,12 +165,12 @@ export function emitAgentEvent<K extends AgentSubjectEvent>(
 }
 
 /**
- * Build the prompt assembly context with agent and scope set together, so
+ * Build the prompt assembly context with agent, Session, and scope set together, so
  * agent-scoped prompt and tool contributions cannot be silently omitted.
  * @param agent - the agent the assembly is for.
  * @param signal - the current turn's explicit control signal, when assembly belongs to a turn.
  * @returns the context to pass to `assemble()`.
  */
 export function assembleContextFor(agent: Agent, signal?: AbortSignal): AssembleContext {
-  return { agent, scope: agent, ...signal === undefined ? {} : { signal } }
+  return { agent, session: agent.session, scope: agent, ...signal === undefined ? {} : { signal } }
 }

@@ -39,6 +39,16 @@ describe('Messages stream', () => {
     expect(result.at(-1)).toMatchObject({ reason: { kind: 'stop' } })
   })
 
+  it('reports billed usage, then fails a refused response with CONTENT_REFUSED', async () => {
+    const output: unknown[] = []
+    const consume = async () => { for await (const chunk of translate(events([...textEvents.slice(0, 4), ...end('refusal')]), MODEL)) output.push(chunk) }
+    await expect(consume()).rejects.toMatchObject({ code: 'CONTENT_REFUSED' })
+    expect(output.at(-1)).toEqual({ type: 'usage', usage: { inputTokens: 12, outputTokens: 5, totalTokens: 17 } })
+    const blocked = { type: 'message_delta', delta: { stop_reason: 'refusal', stop_details: { type: 'refusal', explanation: 'blocked: messages.1.content.0' } } }
+    await expect(chunks(translate(events([start, blocked, { type: 'message_stop' }]), MODEL)))
+      .rejects.toMatchObject({ code: 'CONTENT_REFUSED', message: expect.stringContaining('blocked: messages.1.content.0') as string })
+  })
+
   it.each([{}, { key: 'initial' }])('preserves initial tool input %j without JSON deltas', async (input) => {
     const result = await assemble(translate(events([start,
       { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'a', name: 'read', input } },
@@ -78,11 +88,18 @@ describe('Messages stream', () => {
     await expect(chunks(translate(events(values as Record<string, unknown>[]), MODEL))).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
   })
 
-  it.each(['{', '[]'])('refuses completed non-object tool JSON %s without repairing it', async (partial_json) => {
-    await expect(chunks(translate(events([start,
+  it.each([
+    ['{"tasks": [{"id": "probe"', /^Tool call "read": .*JSON.*\n\nReceived arguments:\n\{"tasks": \[\{"id": "probe"$/s],
+    ['{', /^Tool call "read": .*JSON.*\n\nReceived arguments:\n\{$/s],
+    ['[]', /^Tool call "read": Tool arguments must be a JSON object\n\nReceived arguments:\n\[\]$/],
+    ['null', /^Tool call "read": Tool arguments must be a JSON object\n\nReceived arguments:\nnull$/],
+  ])('fails completed non-object tool JSON %s as INVALID_TOOL_ARGUMENTS without repairing it', async (partial_json, message) => {
+    const result = chunks(translate(events([start,
       { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'a', name: 'read', input: {} } },
       { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } },
-      { type: 'content_block_stop', index: 0 }, ...end('tool_use')]), MODEL))).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+      { type: 'content_block_stop', index: 0 }, ...end('tool_use')]), MODEL))
+    await expect(result).rejects.toMatchObject({ code: 'INVALID_TOOL_ARGUMENTS' })
+    await expect(result).rejects.toThrow(message)
   })
 
   it('refuses unsupported response content, empty responses and premature EOF', async () => {

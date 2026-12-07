@@ -21,7 +21,7 @@ export function isAbsoluteWorkspacePath(path: string): boolean {
 /**
  * Resolve a Workspace-relative path into the Host-facing spelling used by path operations.
  * @param cwd - Session Workspace root, when known.
- * @param path - Absolute or Workspace-relative path.
+ * @param path - Absolute or Workspace-relative path; leading `./` segments are dropped when joining.
  * @returns an absolute path when a Workspace root is available, otherwise the original path.
  */
 export function resolveWorkspacePath(cwd: string | undefined, path: string): string {
@@ -29,8 +29,55 @@ export function resolveWorkspacePath(cwd: string | undefined, path: string): str
   if (cwd === undefined || cwd === '') return path
   const separator = isWindowsStylePath(cwd) && cwd.includes('\\') ? '\\' : '/'
   const base = cwd.replace(/[/\\]+$/, '')
-  const relative = path.replace(/^[/\\]+/, '')
+  const relative = path.replace(/^(?:\.?[/\\])+/, '')
   return `${base}${separator}${relative}`
+}
+
+/**
+ * Whether a path under a root keeps that root's spelling: a Windows drive or
+ * UNC root matches regardless of case, a POSIX root only exactly.
+ * @param root - the root, `/`-separated and without a trailing separator.
+ * @returns whether a comparison of the two prefixes ignores case.
+ */
+function caselessRoot(root: string): boolean {
+  return /^[A-Za-z]:\//.test(root) || root.startsWith('//')
+}
+
+/**
+ * The part of an absolute `/`-separated path below a root, as spelled after the
+ * root's separator. Segments are not inspected: a caller decides what a `.`,
+ * `..`, or empty segment means for it.
+ * @param root - the root, in either separator spelling.
+ * @param path - the `/`-separated absolute path.
+ * @returns the rest of the path, or `undefined` when it is not under the root.
+ */
+export function relativePathUnder(root: string, path: string): string | undefined {
+  const prefix = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/`
+  const head = path.slice(0, prefix.length)
+  const under = caselessRoot(prefix) ? head.toLowerCase() === prefix.toLowerCase() : head === prefix
+  return under ? path.slice(prefix.length) : undefined
+}
+
+/**
+ * The path of an absolute directory relative to a workspace root, as a tree
+ * keys one: separators normalized, trailing ones dropped, and `.` segments —
+ * which name the directory they sit in — removed.
+ *
+ * Everything a tree cannot look up by name is `undefined`: a relative spelling,
+ * a path outside the root, the root itself, and an empty or `..` segment, whose
+ * target is a directory the listing never names.
+ * @param root - the workspace root, in either separator spelling.
+ * @param path - the absolute directory path, or `undefined` for none.
+ * @returns the `/`-separated path under the root, or `undefined`.
+ */
+export function relativeDirectoryUnder(root: string, path: string | undefined): string | undefined {
+  if (path === undefined) return undefined
+  const normalized = path.replace(/\\/g, '/')
+  if (!isAbsoluteWorkspacePath(normalized)) return undefined
+  const relative = relativePathUnder(root, normalized.split('/').filter(part => part !== '.').join('/'))
+    ?.replace(/\/+$/, '')
+  if (relative === undefined || relative === '') return undefined
+  return relative.split('/').some(part => part === '' || part === '..') ? undefined : relative
 }
 
 /**
@@ -80,22 +127,18 @@ export function pathPartsOf(path: string): { readonly directory: string; readonl
 export * from './file-address.ts'
 
 /**
- * The address for a path as a caller holds it: a relative path, or an absolute
- * path inside the Session's workspace, becomes a `session`-scoped address; an
- * absolute path outside it, or one whose workspace root is unknown, keeps its
- * absolute path in that Session's address.
+ * The address of a file as a caller holds its path. The address carries the
+ * absolute path whenever one is known, so it names the same file after the
+ * Session's directory moves: an absolute path is kept, and a relative path is
+ * joined to `cwd`. A relative path without `cwd` stays relative, and the Host
+ * resolves it against the Session's directory at each read.
  * @param sessionId - the Session the path is read in.
- * @param cwd - that Session's workspace root, when known.
- * @param path - absolute or workspace-relative path, in either separator spelling.
- * @returns the `dsh-resource://file/…` address.
+ * @param cwd - the directory that Session works in, when known.
+ * @param path - absolute path or path relative to `cwd`, in either separator spelling.
+ * @returns the `dsh-resource://file/session/…` address.
  */
 export function fileAddressFor(sessionId: string, cwd: string | undefined, path: string): string {
-  const normalized = path.replace(/\\/g, '/')
-  if (!isAbsoluteWorkspacePath(normalized)) return sessionFileAddress(sessionId, normalized)
-  const root = cwd === undefined ? '' : cwd.replace(/\\/g, '/').replace(/\/+$/, '')
-  if (root !== '' && normalized === root) return sessionFileAddress(sessionId, '')
-  if (root !== '' && normalized.startsWith(`${root}/`)) return sessionFileAddress(sessionId, normalized.slice(root.length + 1))
-  return sessionFileAddress(sessionId, normalized)
+  return sessionFileAddress(sessionId, resolveWorkspacePath(cwd, path))
 }
 
 /**

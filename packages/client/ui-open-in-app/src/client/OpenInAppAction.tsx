@@ -1,20 +1,22 @@
+import { useCallback } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { APP_LABEL_KEY } from './applications.ts'
 import type { OpenInAppLaunchState } from './controller.ts'
+import type { OpenInAppOutcome } from './outcome.ts'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { NS } from './locales.ts'
-import { OpenTargetButton } from './OpenTargetButton.tsx'
+import { OpenTargetButton, type OpenTargetOperation, type OpenTargetReporter } from './OpenTargetButton.tsx'
 
-/** Browser operations and state shared by the Session header and file tree contributions. */
-export interface OpenInAppActionInjected {
+/** Directory operations and state shared with Session application submenus. */
+export interface OpenInAppActionInjected extends OpenTargetReporter {
   hooks: {
     openInAppApps: ObservableSnapshot<readonly string[] | null>
     openInAppChoice: ObservableSnapshot<string>
     openInAppLaunch: ObservableSnapshot<OpenInAppLaunchState>
     shortcuts: ObservableSnapshot<readonly ShortcutCatalogEntry[]>
   }
-  launch: (appId: string, path: string) => Promise<void>
+  launch: (appId: string, path: string) => Promise<OpenInAppOutcome>
   choose: (appId: string) => void
   iconUrl: (appId: string) => string
 }
@@ -27,11 +29,11 @@ export type OpenInAppActionProps =
 
 /**
  * Adapt the installed directory catalog to the shared opening control.
- * @param props - displayed directory, installed catalog, and launch operations.
+ * @param props - displayed directory, installed catalog, launch operations, and the announcement seat.
  * @returns the shared control, or null without an eligible application.
  */
 export function OpenInAppAction(props: OpenInAppActionProps): React.JSX.Element | null {
-  const { absolutePath, useOpenInAppApps, useOpenInAppChoice, t } = props
+  const { absolutePath, useOpenInAppApps, useOpenInAppChoice, t, launch, choose } = props
   const available = useOpenInAppApps(apps => apps)
   const choice = useOpenInAppChoice(id => id)
   const operation = props.useOpenInAppLaunch(value => value)
@@ -41,22 +43,19 @@ export function OpenInAppAction(props: OpenInAppActionProps): React.JSX.Element 
     return key === undefined ? [] : [{ id, name: t(key), icon: props.iconUrl(id) }]
   })
   const preferred = apps.find(app => app.id === choice) ?? apps[0]
+  const execute = useCallback(async (gesture: OpenTargetOperation): Promise<OpenInAppOutcome> => {
+    /* v8 ignore next -- the control renders only when an application can open the directory */
+    if (preferred === undefined) return { kind: 'skipped' }
+    const id = gesture.kind === 'application' ? gesture.id : preferred.id
+    const outcome = await launch(id, absolutePath)
+    if (outcome.kind === 'opened' && gesture.kind === 'application') choose(id)
+    return outcome
+  }, [absolutePath, choose, launch, preferred])
   if (preferred === undefined) return null
   return (
     <OpenTargetButton
       key={absolutePath} kind="directory" applications={apps} defaultId={preferred.id} failed={false} t={t}
-      busy={operation.phase === 'busy'} shortcut={shortcut}
-      execute={async (operation) => {
-        const id = operation.kind === 'application' ? operation.id : preferred.id
-        try {
-          await props.launch(id, absolutePath)
-        } catch (_error) {
-          // Native launch failure is announced by the shared control.
-          return 'openError'
-        }
-        if (operation.kind === 'application') props.choose(id)
-        return null
-      }}
+      busy={operation.phase === 'busy'} shortcut={shortcut} report={props.report} execute={execute}
     />
   )
 }

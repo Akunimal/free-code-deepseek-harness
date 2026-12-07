@@ -42,7 +42,16 @@
       "path": "../../llm/llm"
     },
     {
+      "path": "../../util/error"
+    },
+    {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../../vendor/loader"
+    },
+    {
+      "path": "../../boot/app-boot"
     }
   ]
 }

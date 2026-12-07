@@ -75,8 +75,8 @@
   white-space: nowrap;
 }
 
-/* Keep hover detection on a stationary box while the mark moves within it;
-   hover rules target the hitbox so a slot-occupant mark swims too. */
+/* Keep hover detection on a stationary box while the fallback mark moves
+   within it. A slot occupant styles and animates its own mark. */
 .fishHitbox {
   display: inline-flex;
   flex: none;
@@ -166,9 +166,14 @@
   cursor: pointer;
 }
 
-.workspace:not(:disabled):hover,
 .workspace[aria-expanded='true'] {
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+@media (hover: hover) {
+  .workspace:not(:disabled):hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 /* Locked form (bound guidance state): a static echo — no hover feedback, no

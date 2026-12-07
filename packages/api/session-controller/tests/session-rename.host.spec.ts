@@ -9,7 +9,9 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore from '@deepseek-ai/dsh-session'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
@@ -27,6 +29,7 @@ function request<P>(payload: P): P {
 async function composed(withTitles = true): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   if (withTitles) {
@@ -37,7 +40,8 @@ async function composed(withTitles = true): Promise<Context> {
   // registers an idle agent stub over it.
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.create(options.sessionId, {
+      const session = await createLiveSession(ctx, {
+        id: options.sessionId,
         ...options.seed === undefined ? {} : { seed: [...options.seed] },
         ...options.meta === undefined ? {} : { meta: options.meta },
       })
@@ -46,13 +50,14 @@ async function composed(withTitles = true): Promise<Context> {
       return Promise.resolve({ agent, dispose: () => Promise.resolve() })
     },
     resume: () => Promise.reject(new Error('resume must not run: every source is attached')),
+    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   })
   return ctx
 }
 
 /** Register one live agent whose log holds `turns` completed turns. */
 async function liveAgent(ctx: Context, id: string, turns: number): Promise<Session> {
-  const session = ctx.sessions.create(sid(id), { meta: { cwd: '/proj' } })
+  const session = await createLiveSession(ctx, { id: sid(id), meta: { cwd: '/proj' } })
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('user/message', createUserMessage({
@@ -65,14 +70,14 @@ async function liveAgent(ctx: Context, id: string, turns: number): Promise<Sessi
   return session
 }
 
-const remote = (ctx: Context) => createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
+const remote = async (ctx: Context) => await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
 
 describe('sessions.rename', () => {
   it('accepts through the composed title service: normalized user-source event, echoed seq', async () => {
     const ctx = await composed()
     const source = await liveAgent(ctx, 'session-rename', 1)
 
-    const renamed = await remote(ctx).rename(request({ sessionId: source.id, title: '  new   name  ' }))
+    const renamed = await (await remote(ctx)).rename(request({ sessionId: source.id, title: '  new   name  ' }))
     expect(renamed.ok).toBe(true)
     if (!renamed.ok) return
     expect(renamed.value.title).toBe('new name')
@@ -86,7 +91,7 @@ describe('sessions.rename', () => {
     const source = await liveAgent(ctx, 'session-rename-bad', 1)
 
     // U+200B passes a client-side trim gate but normalizes to empty host-side.
-    const response = await remote(ctx).rename(request({ sessionId: source.id, title: ' ​ ' }))
+    const response = await (await remote(ctx)).rename(request({ sessionId: source.id, title: ' ​ ' }))
     expect(response.ok).toBe(false)
     if (!response.ok) {
       expect(response.error).toMatchObject({
@@ -107,7 +112,7 @@ describe('sessions.rename', () => {
     const stale = await liveAgent(foreign, 'session-rename-stale', 1)
     await ctx.agents.register({ id: stale.id, session: stale, status: 'idle', ctx } as Agent)
 
-    const response = await remote(ctx).rename(request({ sessionId: stale.id, title: 'name' }))
+    const response = await (await remote(ctx)).rename(request({ sessionId: stale.id, title: 'name' }))
     expect(response.ok).toBe(false)
     if (!response.ok) expect(response.error.code).toBe('gateway/internal')
   })
@@ -116,7 +121,7 @@ describe('sessions.rename', () => {
     const ctx = await composed(false)
     const source = await liveAgent(ctx, 'session-no-titles', 1)
 
-    const response = await remote(ctx).rename(request({ sessionId: source.id, title: 'name' }))
+    const response = await (await remote(ctx)).rename(request({ sessionId: source.id, title: 'name' }))
     expect(response.ok).toBe(false)
     if (!response.ok) {
       expect(response.error.code).toBe('gateway/internal')

@@ -1,19 +1,21 @@
 /** Authorized Host PDFs remain binary through Client reuse and disposal. */
-import type { OfficeToPdfGeneration } from '@deepseek-ai/dsh-office-to-pdf/types'
+import type { OfficeKitGeneration } from '@deepseek-ai/dsh-office-kit/types'
 import { Context } from '@deepseek-ai/cordis'
 import { expect, it, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
-import type {} from '@deepseek-ai/dsh-office-to-pdf/remote'
+import type {} from '@deepseek-ai/dsh-office-kit/remote'
 import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { DocumentPreviewRegistry } from '../src/client/document/registry.ts'
 import { apply } from '../src/client/office/index.ts'
 import { officeFace } from '../src/client/office/face.ts'
-import { Config } from '../src/config.ts'
+import { apply as registerExcel } from '../src/client/excel/index.ts'
+import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
+import type { OfficeLimits } from '../src/types.ts'
 import { OfficeBody, type OfficeBodyInjected } from '../src/client/office/OfficeBody.tsx'
 import type { OfficeStore } from '../src/client/office/store.ts'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
-import { en, zh } from '../src/client/office/locales.ts'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/office/locales.ts'
 import { en as documentEn } from '../src/client/locales.ts'
 
 vi.mock('../src/client/office/face.ts', async (importOriginal) => {
@@ -22,7 +24,7 @@ vi.mock('../src/client/office/face.ts', async (importOriginal) => {
 })
 
 const file = { sessionId: 's1' as SessionId, path: 'report.DOCX' }
-const generation = ('renderer' as OfficeToPdfGeneration)
+const generation = ('renderer' as OfficeKitGeneration)
 const pdf = new Uint8Array([37, 80, 68, 70])
 const source = { absolutePath: '/report.docx', version: 'v1', offset: 0, eof: true, bytes: 4, data: pdf }
 const converted = { ok: true as const, value: { ...source, generation, missingFonts: ['Missing Serif'] } }
@@ -35,31 +37,35 @@ it('retains Office view state across remounts and releases it on tab close or pl
   const retained = new AbortController()
   try {
     h.instance.actions.loading(first, 1)
+    h.instance.actions.nativeUnavailable(first, 1)
     h.injected.retainTab(first, closed.signal)
     h.injected.retainTab(first, closed.signal)
     expect(h.instance.getSnapshot().byTab[first]).toBeDefined()
     closed.abort()
     expect(h.instance.getSnapshot().byTab[first]).toBeUndefined()
+    expect(h.instance.getSnapshot().nativeUnavailable[first]).toBeUndefined()
     h.instance.actions.loading(first, 2)
     h.injected.retainTab(first, closed.signal)
     expect(h.instance.getSnapshot().byTab[first]).toBeUndefined()
     h.instance.actions.loading(second, 1)
+    h.instance.actions.nativeUnavailable(second, 1)
     h.injected.retainTab(second, retained.signal)
     const message = documentEn['error.unavailable'].replace('{message}', 'conversion stopped')
     expect(h.describeFailure(new RemoteError('gateway/internal', 'conversion stopped', {}))).toBe(message)
     expect(h.describeFailure({ message: 'conversion stopped' })).toBe(message)
     await h.close()
     expect(h.instance.getSnapshot().byTab[second]).toBeUndefined()
+    expect(h.instance.getSnapshot().nativeUnavailable).toEqual({})
   } finally { closed.abort(); retained.abort(); await h.close() }
 })
 
-async function harness(config: Partial<Config['office']> = {}, missing?: 'remote' | 'render' | 'files') {
+async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 'render' | 'files') {
   const ctx = new Context()
   const registry = new DocumentPreviewRegistry()
   const removeLocale = vi.fn()
   const locale = { register: vi.fn(() => removeLocale), bind: (name: string) => name === 'sidebarDocumentPreview' ? makeTranslate(documentEn) : makeTranslate(en) }
-  const render = vi.fn<ClientRemote['officeToPdf']['render']>().mockResolvedValue(converted)
-  const rendererGeneration = vi.fn<ClientRemote['officeToPdf']['generation']>().mockResolvedValue({ ok: true, value: generation })
+  const render = vi.fn<ClientRemote['officeKit']['render']>().mockResolvedValue(converted)
+  const rendererGeneration = vi.fn<ClientRemote['officeKit']['generation']>().mockResolvedValue({ ok: true, value: generation })
   const stat = vi.fn<ClientRemote['workspaceFiles']['stat']>().mockResolvedValue({ ok: true, value: source })
   const readBytes = vi.fn<ClientRemote['workspaceFiles']['readBytes']>().mockResolvedValue({ ok: true, value: { ...source, data: pdf.subarray(0, 1), eof: false } })
   const removeNotice = vi.fn()
@@ -69,12 +75,12 @@ async function harness(config: Partial<Config['office']> = {}, missing?: 'remote
   ctx.provide('slots', { inject: (_name: string, effect: () => () => void) => effect(), register } as never)
   ctx.provide('locale', locale as never)
   if (missing !== 'remote') {
-    ctx.provide('remote', { workspaceFiles: { stat, readBytes }, officeToPdf: { render, generation: rendererGeneration } } as never)
+    ctx.provide('remote', { workspaceFiles: { stat, readBytes }, officeKit: { render, generation: rendererGeneration } } as never)
     if (missing !== 'files') ctx.provide('remote.workspaceFiles', { stat, readBytes } as never)
-    if (missing !== 'render') ctx.provide('remote.officeToPdf', { render, generation: rendererGeneration } as never)
+    if (missing !== 'render') ctx.provide('remote.officeKit', { render, generation: rendererGeneration } as never)
   }
   const fiber = ctx.plugin({ apply: (scope: Context) => {
-    apply(scope, Config({ office: config }).office)
+    apply(scope, { ...OFFICE_DEFAULTS, ...config })
   } })
   await fiber.await()
   const entry = recorded.find(entry => entry.component === OfficeBody)!.options
@@ -91,15 +97,15 @@ async function harness(config: Partial<Config['office']> = {}, missing?: 'remote
 it.each(['remote', 'render', 'files'] as const)('keeps Word and PowerPoint registration and guidance when %s is absent', async (missing) => {
   const h = await harness(undefined, missing)
   try {
-    expect(h.locale.register).toHaveBeenCalledWith('sidebarOffice', { zh, en })
+    expect(h.locale.register).toHaveBeenCalledWith('sidebarOffice', { zh, en, ja, es, fr, de, ru, pt })
     for (const path of ['a.DOC', 'b.DOCX', 'c.PPT', 'd.pptx']) {
-      expect(h.registry.candidates(path)[0]!.binaryExtensions).toEqual(['doc', 'docx', 'ppt', 'pptx'])
+      expect(h.registry.candidates(path)[0]!.binaryExtensions).toEqual(['doc', 'docx', 'ppt', 'pptx', 'xlsx', 'xls'])
       expect(h.registry.candidates(path)[0]!.title()).toBe(en.title)
       expect(h.registry.candidates(path)[0]!.loading).toBe('renderer')
       expect(h.registry.candidates(path)[0]).not.toHaveProperty('read')
       await expect(h.read(undefined, path)).rejects.toThrow(en.unavailable)
     }
-    for (const path of ['sheet.XLS', 'sheet.xlsx']) expect(h.registry.candidates(path)).toEqual([])
+    for (const path of ['sheet.XLS', 'sheet.xlsx']) expect(h.registry.candidates(path)).toHaveLength(1)
     expect(h.render).not.toHaveBeenCalled()
   } finally { await h.close() }
   expect(h.registry.getSnapshot()).toEqual([])
@@ -130,7 +136,7 @@ it.each([
 ] as const)('shows configuration guidance when %s returns %s', async (method, code) => {
   const h = await harness()
   try {
-    const endpoint = method === 'render' ? 'officeToPdf/render' : 'officeToPdf/generation'
+    const endpoint = method === 'render' ? 'officeKit/render' : 'officeKit/generation'
     const failure = new RemoteError(code, 'Office provider is unavailable.', { endpoint })
     h[method].mockResolvedValueOnce({ ok: false, error: failure })
     await expect(h.read()).rejects.toMatchObject({ message: en.unavailable, cause: failure })
@@ -141,7 +147,7 @@ it.each([
 it('shows configuration guidance when the Host exposes no Office HTTP endpoint', async () => {
   const h = await harness()
   try {
-    const failure = new RemoteError('gateway/internal', 'transport failure for /api/officeToPdf/generation: HTTP 404', {})
+    const failure = new RemoteError('gateway/internal', 'transport failure for /api/officeKit/generation: HTTP 404', {})
     h.rendererGeneration.mockResolvedValueOnce({ ok: false, error: failure })
     await expect(h.read()).rejects.toMatchObject({ message: en.unavailable, cause: failure })
     expect(h.readBytes).not.toHaveBeenCalled()
@@ -277,4 +283,28 @@ it('joins a retired request during reset without retaining its late PDF in the n
     await resetting
     await closing
   } finally { completed.resolve(converted); await resetting; await h.close() }
+})
+
+
+it.each([undefined, 'render'] as const)('routes workbooks through Office without native preview (missing service: %s)', async (missing) => {
+  const h = await harness({}, missing)
+  const excel = h.ctx.plugin({ apply: (scope: Context) => { registerExcel(scope, EXCEL_DEFAULTS) } })
+  try {
+    await excel.await()
+    for (const path of ['book.xlsx', 'legacy.xls'])
+      expect(h.registry.candidates(path).map(candidate => candidate.id)).toEqual(['@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office'])
+    expect(h.registry.candidates('table.csv').map(candidate => candidate.id)[0]).toBe('@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel')
+    expect(h.readBytes).not.toHaveBeenCalled()
+    h.readBytes.mockResolvedValueOnce({ ok: true, value: source })
+    expect(await h.read(undefined, 'book.xlsx')).toEqual({ ok: true, value: source })
+    expect(h.readBytes).toHaveBeenCalledExactlyOnceWith(file.sessionId, 'book.xlsx', {}, expect.any(AbortSignal))
+    expect(h.render).not.toHaveBeenCalled()
+    expect(h.rendererGeneration).not.toHaveBeenCalled()
+    h.readBytes.mockResolvedValueOnce({ ok: true, value: source })
+    expect(await h.read(undefined, 'legacy.xls')).toEqual({ ok: true, value: source })
+    expect(h.render).not.toHaveBeenCalled()
+    const tooLarge = { ok: false as const, error: new RemoteError('workspace-file/too-large', 'Too large', { path: 'book.xlsx', limit: 1024 }) }
+    h.readBytes.mockResolvedValueOnce(tooLarge)
+    expect(await h.read(undefined, 'book.xlsx')).toEqual(tooLarge)
+  } finally { await excel.dispose(); await h.close() }
 })

@@ -1,21 +1,22 @@
 /**
  * Official popupSelect shell: renders one session's PopupSelectController
  * store into the conversation.input.overlay anchor. Unlike the slash menu
- * (combobox — textarea keeps focus), this shell HOLDS focus while open: the
- * inner search input takes focus, plain typing filters the loaded options
- * locally, Enter and Tab accept the filtered highlight, ↑↓ walk it (wrapping,
+ * (combobox — textarea keeps focus), this shell focuses its search input on
+ * desktop; phones and tablets require explicit search focus. Typing filters
+ * the loaded options locally, Enter and Tab accept the filtered highlight,
+ * ↑↓ walk it (wrapping,
  * scrolled into view), and Escape and Shift+Tab dismiss back to the composer.
  * ←→ keep the search input's native caret. Any pointer interaction outside the
  * box dismisses (the click's own target takes focus). Closed state renders
  * null; the overlay slot stays mounted. The card height clamps to the space
  * above the composer.
  */
-import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Fragment, useEffect, useMemo, useRef } from 'react'
+import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSyncExternalStore } from 'react'
 import clsx from 'clsx'
-import { IconCheckOutlineRegular, RiskConfirmation, useAnchoredMaxHeight } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconCheckOutlineRegular, isMobileDevice, RiskConfirmation, useAnchoredMaxHeight } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { filterOptions } from './popup.ts'
 import type { SelectOption } from './contract.ts'
 import { groupOptions } from './option-groups.ts'
@@ -47,8 +48,8 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
   const cardRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
-  const rows = useMemo(() => filterOptions(state.options, state.search, state.searchMode),
-    [state.options, state.search, state.searchMode])
+  const rows = useMemo(() => filterOptions(state.options, state.search),
+    [state.options, state.search])
   const groups = useMemo(() => groupOptions(rows), [rows])
   useEffect(() => {
     const viewport = viewportRef.current
@@ -67,15 +68,14 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
     cardRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [active, rows, state.confirming])
 
-  // Focus ownership: the search input grabs on open, and ANY outside
-  // pointer interaction dismisses —
+  // Any outside pointer interaction dismisses —
   // capture phase so a click landing anywhere else (textarea included)
   // closes the shell before its own handlers run; that click's target then
   // takes focus naturally, so no focusComposer here.
   useEffect(() => {
     if (!state.open || state.confirming !== null) return
     const onPointerDown = (ev: PointerEvent): void => {
-      if (cardRef.current !== null && ev.target instanceof Node && cardRef.current.contains(ev.target)) return
+      if (cardRef.current !== null && cardRef.current.contains(ev.target as Node)) return
       popup.dismiss()
     }
     document.addEventListener('pointerdown', onPointerDown, true)
@@ -84,17 +84,12 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
 
   // Focus the search input after it mounts (separate effect so the ref is populated).
   useEffect(() => {
-    if (state.open && state.confirming === null) searchRef.current?.focus()
+    if (!state.open || state.confirming !== null) return
+    if (isMobileDevice()) return
+    searchRef.current?.focus()
   }, [state.open, state.confirming])
 
-  if (!state.open) return null
-
-  const confirmation = state.confirming?.confirmation
-  const emptyLabel = state.searchLabels === null
-    ? t('status.empty')
-    : state.options.length === 0 ? state.searchLabels.empty : state.searchLabels.noResults
-
-  const onKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>): void => {
+  const onKeyDown = useCallback((ev: React.KeyboardEvent<HTMLDivElement>): void => {
     // ArrowLeft/ArrowRight fall through on purpose: the search input keeps
     // its native caret movement.
     switch (ev.key) {
@@ -129,7 +124,17 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
         return
       default:
     }
-  }
+  }, [popup, rows.length, state.active, state.status])
+  const acknowledgeRisk = useCallback((value: boolean) => { popup.acknowledge(value) }, [popup])
+  const cancelRisk = useCallback(() => { popup.cancelConfirmation() }, [popup])
+  const confirmRisk = useCallback(() => { void popup.confirm() }, [popup])
+
+  if (!state.open) return null
+
+  const confirmation = state.confirming?.confirmation
+  const emptyLabel = state.searchLabels === null
+    ? t('status.empty')
+    : state.options.length === 0 ? state.searchLabels.empty : state.searchLabels.noResults
 
   const renderOption = (option: SelectOption, index: number) => (
     <div
@@ -202,9 +207,9 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
           closeLabel={t('close')}
           confirmLabel={confirmation.confirmLabel}
           acknowledged={state.acknowledged}
-          onAcknowledgedChange={(value) => { popup.acknowledge(value) }}
-          onCancel={() => { popup.cancelConfirmation() }}
-          onConfirm={() => { void popup.confirm() }}
+          onAcknowledgedChange={acknowledgeRisk}
+          onCancel={cancelRisk}
+          onConfirm={confirmRisk}
         />
       )}
     </>

@@ -21,8 +21,10 @@ import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
-import { ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession } from './synthetic-session.ts'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
@@ -77,6 +79,8 @@ interface GalleryCall {
 
 /** The five successful writes; docs/press.md and src/tokens.css join via other tools. */
 const WRITES = ['site/report.html', 'a/style.css', 'b/style.css', 'site/index.html', 'site/app.js']
+
+const LONG_COMMAND_DESCRIPTION = 'Check every generated stylesheet and component theme against the shared design tokens, inspect the application pages for inconsistent colors, and report all remaining lint failures before publishing the production build'
 
 /** The gallery turn's tool calls, in surface order. */
 const CALLS: GalleryCall[] = [
@@ -167,6 +171,16 @@ const CALLS: GalleryCall[] = [
     result: 'style.css: unexpected hex literal\n[exit code: 1]',
   },
   {
+    name: 'bash',
+    args: { command: 'pnpm run lint:styles', description: LONG_COMMAND_DESCRIPTION, workdir: 'site' },
+    result: 'theme.css: unexpected hex literal\n[exit code: 1]',
+  },
+  {
+    name: 'bash',
+    args: { command: 'pnpm run build', description: 'Build the site', workdir: 'site' },
+    result: '(no output)\n[timed out after 100ms]\n[exit code: null]',
+  },
+  {
     name: 'web_search',
     args: { queries: ['clickable link styles', 'produced files ui'] },
     result: 'Two sources found.',
@@ -197,8 +211,9 @@ const CALLS: GalleryCall[] = [
  * @param imageUrl - scaffold-hosted image the prose embeds (kept same-origin so
  *   the tripwire stays clean; the varying origin is tokenized in the golden).
  */
-function galleryFixture(imageUrl: string): string {
-  const session = Session.create(SessionId('clickable-links-gallery-source'))
+async function galleryFixture(imageUrl: string): Promise<string> {
+  await using fixture = await openSyntheticSession('clickable-links-gallery-source')
+  const { session } = fixture
   session.append('turn/start', { turn: 1 })
   const user = session.append('user/message', createUserMessage({
     content: text('Assemble the link gallery: write the report and styles, inspect the sources, and summarize.'),
@@ -212,7 +227,7 @@ function galleryFixture(imageUrl: string): string {
   session.append('step/start', { turn: 1, step: 1 })
   const calls = CALLS.map((call, index) => ({
     ...call,
-    callId: ToolCallId(`gallery-${String(index)}`),
+    callId: brandString<ToolCallId>(`gallery-${String(index)}`),
     argsJson: JSON.stringify(call.args),
   }))
   session.append('assistant/message', {
@@ -315,7 +330,7 @@ describe('web e2e: clickable links gallery', () => {
   beforeAll(async () => {
     scaffold = await launchWebScaffold({ extraOverlayPath: OVERLAY })
     imageUrl = new URL('/favicon.svg', scaffold.baseUrl).toString()
-    await seedSession(scaffold, galleryFixture(imageUrl), SEED_ID, undefined, { createdAt: GALLERY_TIME })
+    await seedSession(scaffold, await galleryFixture(imageUrl), SEED_ID, undefined, { createdAt: GALLERY_TIME })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     await page.context().route(/https?:\/\/docs\.example\.test\/.*/u, async route => route.fulfill({
@@ -378,6 +393,57 @@ describe('web e2e: clickable links gallery', () => {
     expect(await fetchSummaryLink.getAttribute('target')).toBe('_blank')
 
     await expandTurnProcesses(page)
+    const failedCommands = [
+      { description: 'Run the lint gate', long: false },
+      { description: LONG_COMMAND_DESCRIPTION, long: true },
+    ].map(({ description, long }) => ({
+      row: page.locator('[data-sample="bash"] [data-disclosure-row]').filter({ hasText: description }),
+      long,
+    }))
+    try {
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme })
+        await expect.poll(() => page.locator('body').evaluate(element => element.hasAttribute('data-ds-dark-theme'))).toBe(colorScheme === 'dark')
+        for (const { row, long } of failedCommands) {
+          const exitBadge = row.getByText('exit code 1', { exact: true })
+          await exitBadge.waitFor()
+          for (const width of ['760px', '260px']) {
+            await row.evaluate((element, value) => { element.closest<HTMLElement>('[data-sample]')!.style.width = value }, width)
+            const geometry = await exitBadge.evaluate((badge) => {
+              const description = badge.previousElementSibling!
+              const row = badge.closest('[data-disclosure-row]')!
+              const textRect = description.getBoundingClientRect()
+              const badgeRect = badge.getBoundingClientRect()
+              const rowRect = row.getBoundingClientRect()
+              return {
+                neutral: getComputedStyle(description).color === getComputedStyle(row).color,
+                fits: badgeRect.right <= rowRect.right + 1 && badgeRect.bottom <= rowRect.bottom + 1,
+                inline: Math.abs(badgeRect.top - textRect.top) < 5,
+                truncated: description.scrollWidth > description.clientWidth,
+                ellipsis: getComputedStyle(description).textOverflow === 'ellipsis',
+                singleLine: Math.abs(rowRect.height - textRect.height) < 1,
+                height: rowRect.height,
+                rowWidth: rowRect.width,
+                gap: badgeRect.left - textRect.right,
+              }
+            })
+            const context = JSON.stringify({ width, colorScheme, long, ...geometry })
+            expect(geometry.neutral, context).toBe(true)
+            expect(geometry.fits, context).toBe(true)
+            expect(geometry.inline, context).toBe(true)
+            expect(geometry.singleLine, context).toBe(true)
+            expect(geometry.height, context).toBeCloseTo(24, 0)
+            expect(geometry.rowWidth, context).toBeCloseTo(Number.parseFloat(width), 0)
+            if (long || width === '760px') expect(geometry.truncated, context).toBe(long)
+            expect(geometry.ellipsis, context).toBe(true)
+            expect(geometry.gap, context).toBeCloseTo(8, 0)
+          }
+        }
+      }
+    } finally {
+      for (const { row } of failedCommands) await row.evaluate((element) => { element.closest<HTMLElement>('[data-sample]')!.style.width = '' })
+      await page.emulateMedia({ colorScheme: null })
+    }
     // Clicking the collapsed summary link opens the page without expanding the row.
     const fetchPopupPromise = page.waitForEvent('popup')
     await fetchSummaryLink.click()
@@ -397,12 +463,20 @@ describe('web e2e: clickable links gallery', () => {
       /^Edit src\/tokens\.css/,
       /^Grep linkColor/,
       /Run the lint gate|pnpm run lint/,
+      /Build the site/,
     ]) {
       const toggle = page.getByRole('button', { name: row }).first()
       await toggle.waitFor({ timeout: 10_000 })
       const box = await toggle.boundingBox()
       await toggle.click(box === null ? {} : { position: { x: box.width - 8, y: box.height / 2 } })
     }
+    const noExitCommand = page.locator('[data-sample="bash"]').filter({ hasText: 'Build the site' })
+    expect(await noExitCommand.getAttribute('data-state')).toBe('error')
+    expect(await noExitCommand.locator('[data-disclosure-row]').getByText('no exit code', { exact: true }).count()).toBe(1)
+    const noExitTerminal = page.locator('[data-terminal]').filter({ hasText: 'pnpm run build' })
+    expect(await noExitTerminal.getByText('no exit code', { exact: true }).count()).toBe(1)
+    expect(await noExitTerminal.getByText('[timed out after 100ms]', { exact: true }).count()).toBe(1)
+    expect(await noExitTerminal.getByText('[exit code: null]', { exact: true }).count()).toBe(0)
     // Both generic rows (the unclassified str_replace_editor and the unknown
     // design_tokens_sync) expand to their IN/OUT surfaces.
     const genericRows = page.getByRole('button', { name: /^Tool call/ })

@@ -72,12 +72,12 @@ describe('web e2e: a git workspace turn ends with its changed files', () => {
       replayOverride = join(replayRoot, 'replay.override.json')
       const script = deriveReplayScript(parseSessionLog(await readFile(FIXTURE, 'utf8')))
       // Recorded absolute paths must follow each isolated Session's working directory.
-      const cwdToken = '{{fromRequest:Your working directory is ([^\\n]+)\\.}}'
+      const cwdToken = '{{fromRequest:Current working directory: "([^"]+)"}}'
       await writeFile(replayOverride, JSON.stringify(script).replaceAll('{{cwd}}', JSON.stringify(cwdToken).slice(1, -1)))
     }
     scaffold = await launchWebScaffold({
       developerTools: false,
-      compareReplaySession: 'read-only',
+      compareReplaySession: MODE === 'refresh' ? true : 'read-only',
       extraOverlayPath: fileURLToPath(new URL('./changed-files-turn.overlay.yml', import.meta.url)),
       ...(replayOverride === undefined ? {} : { replayFixture: FIXTURE, replayOverride }),
     })
@@ -159,7 +159,10 @@ describe('web e2e: a git workspace turn ends with its changed files', () => {
       const row = page.locator(`[data-chat-call-id="${callId}"] [data-state="preparing"]`)
       await row.waitFor({ state: 'attached' })
       await expandOwningTurnProcess(page, row)
-      await row.getByRole('button').waitFor()
+      const argumentPath = preparation.args.text('file_path')
+      if (argumentPath === undefined) throw new Error('held preparation has no string file_path')
+      await row.getByText(argumentPath, { exact: true }).waitFor()
+      expect(await row.getByRole('button').count()).toBe(0)
       expect(await row.locator('[aria-expanded]').count()).toBe(0)
       expect(await row.locator('pre').count()).toBe(0)
       expect(await row.getByText(/^\d+KB$/).count()).toBe(0)
@@ -615,11 +618,13 @@ describe('web e2e: a git workspace turn ends with its changed files', () => {
     await review.getByRole('button', { name: '自动换行' }).click()
     const body = review.locator('[data-review-view="split"]:not([data-review-wrap])')
     await body.waitFor({ state: 'visible' })
-    // A scrollable parent makes escaped edge gestures observable without native trackpad rebound.
+    // A scrollable parent makes escaped edge gestures observable without native trackpad rebound. The overrides
+    // outrank the diff's one-class rules by specificity, not by coming later: under package style isolation a
+    // scoped rule beats an unscoped rule of equal specificity regardless of order.
     const layout = await page.addStyleTag({ content: `
       [data-changes-review] { height: 220px !important; }
-      [data-review-view="split"] { display: block; max-width: 220px; }
-      [data-review-view="split"] > div { width: 160px; height: 60px; margin: 160px; }
+      [data-changes-review] [data-review-view="split"] { display: block; max-width: 220px; }
+      [data-changes-review] [data-review-view="split"] > div { width: 160px; height: 60px; margin: 160px; }
     ` })
     onTestFinished(async () => {
       await layout.evaluate(element => element.parentNode!.removeChild(element))

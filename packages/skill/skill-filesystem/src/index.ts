@@ -4,7 +4,9 @@
  * This package is one implementation of the `ctx.skills` provider registry. It
  * discovers directory-bundle and flat Markdown skills from project, custom, and
  * user roots, parses YAML frontmatter, and loads bodies through `ctx.fs` when a
- * filesystem service is present.
+ * filesystem service is present. A lookup that names a non-local tool environment
+ * reads the project roots in that environment through the optional
+ * `ctx.environments` service; the other roots stay on the host.
  *
  * @module @deepseek-ai/dsh-skill-filesystem
  */
@@ -12,17 +14,20 @@
 import { access, lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { homedir } from 'node:os'
 import type { Context } from '@deepseek-ai/cordis'
+import type { EnvironmentRegistry } from '@deepseek-ai/dsh-environment'
+import { EnvironmentFiles } from '@deepseek-ai/dsh-fs-env'
 import chokidar from 'chokidar'
 import z from '@deepseek-ai/schemastery'
 import type Schema from '@deepseek-ai/schemastery'
 import { parse as parseYaml } from 'yaml'
 import type { FileSystem, FsDirEntry, FsTarget } from '@deepseek-ai/dsh-fs'
-import { canonicalizeWatchPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { errorMessage } from '@deepseek-ai/dsh-error'
+import { canonicalizeWatchPath, resolveAgentsHome, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import {
   BUNDLED_SKILL_RANK,
   isSkillName,
+  SkillError,
   type SkillCandidate,
   type SkillDefinition,
   type SkillInvocationPolicy,
@@ -95,7 +100,12 @@ interface SkillRoot {
   skipSystem?: boolean
   projectRoot?: string
   trustedHost?: boolean
+  /** Non-local tool environment that holds the root; undefined for the host. */
+  environment?: string
 }
+
+/** Filesystem operations that discovery and loading read through. */
+type SkillFileSystem = Pick<FileSystem, 'resolve' | 'stat' | 'listDir' | 'readText' | 'processPath'>
 
 interface SkillRootEntry {
   name: string
@@ -119,6 +129,8 @@ interface ParsedSkill extends SkillText {
 interface LocalLocator {
   path: string
   directory: string
+  /** Non-local tool environment that holds the file; undefined for the host. */
+  environment?: string
 }
 
 interface ResolvedWatchConfig {
@@ -156,6 +168,7 @@ export class FileSystemSkillProvider implements SkillProvider {
   private readonly watchManager: SkillWatchManager
   private readonly bundledSkillDir: string | undefined
   private disposal: Promise<void> | undefined
+  private environmentFiles: { readonly environments: EnvironmentRegistry; readonly files: EnvironmentFiles } | undefined
 
   constructor(
     private readonly ctx: Context,
@@ -165,7 +178,7 @@ export class FileSystemSkillProvider implements SkillProvider {
     this.name = config.providerName ?? 'filesystem'
     this.includeDefaultRoots = config.includeDefaultRoots ?? true
     this.dshHome = resolveDshHome(config.dshHome)
-    this.agentsHome = resolve(config.agentsHome ?? process.env.DSH_AGENTS_HOME ?? join(homedir(), '.agents'))
+    this.agentsHome = resolveAgentsHome(config.agentsHome)
     this.customSkillDirs = (config.customSkillDirs ?? []).map(root => resolve(root))
     this.watchManager = new SkillWatchManager(ctx, control.invalidate, resolveWatchConfig(config))
     control.signal.addEventListener('abort', () => { void this.dispose() }, { once: true })
@@ -175,27 +188,42 @@ export class FileSystemSkillProvider implements SkillProvider {
     const bundledSkillDir = config.bundledSkillDir
       ?? (this.includeDefaultRoots ? process.env.DSH_BUNDLED_SKILL_DIR : undefined)
     this.bundledSkillDir = bundledSkillDir === undefined ? undefined : resolve(bundledSkillDir)
+    ctx.inject(['environments'], (scope) => {
+      this.environmentFiles = { environments: scope.environments, files: new EnvironmentFiles(scope.environments) }
+      // One registry provides `environments` at a time, so its unload clears its own files.
+      scope.effect(() => () => { this.environmentFiles = undefined }, 'skill-filesystem environment files')
+    })
   }
 
   /**
    * Discover local skill summaries for a cwd-sensitive workspace.
-   * @param options - lookup options; `cwd` selects the project roots to scan.
-   * @returns local provider candidates with stable root ranks; watcher startup
-   *   failure returns readable candidates as an incomplete observation.
+   * @param options - lookup options; `cwd` selects the project roots to scan, in `environment` when it names one.
+   * @returns candidates from readable roots with stable ranks. Failed roots are
+   *   logged and omitted; root or watcher failures make the observation incomplete.
+   *   Roots in a non-local environment are not watched, and an environment without a
+   *   loaded `environments` service fails its roots.
    */
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
-    const roots = await this.roots(options.cwd)
+    const roots = await this.roots(options.cwd, options.environment)
     let complete = true
     try {
-      await this.watchManager.observeRoots(roots)
+      await this.watchManager.observeRoots(roots.filter(root => root.environment === undefined))
     } catch (error) {
       if (this.disposal !== undefined) throw error
       complete = false
     }
     const candidates: SkillCandidate[] = []
     for (const root of roots) {
-      for (const skill of await discoverRoot(root, this.ctx, this.name)) {
-        candidates.push(skill)
+      options.signal?.throwIfAborted()
+      try {
+        const discovered = await discoverRoot(root, this.ctx, this.name, this.files(root.trustedHost === true, root.environment))
+        options.signal?.throwIfAborted()
+        candidates.push(...discovered)
+      } catch (error) {
+        options.signal?.throwIfAborted()
+        complete = false
+        const where = root.environment === undefined ? '' : ` in environment "${root.environment}"`
+        this.ctx.logger.warn(`skill root "${root.path}"${where} skipped: ${errorMessage(error)}. Other roots remain available; check this directory's permissions and symlinks. Discovery retries on the next lookup.`)
       }
     }
     return complete ? candidates : { candidates, complete }
@@ -209,7 +237,8 @@ export class FileSystemSkillProvider implements SkillProvider {
    */
   async get(candidate: SkillCandidate, options: SkillLookupOptions): Promise<SkillDefinition | undefined> {
     const locator = candidate.locator as LocalLocator
-    const parsed = await parseSkillFile(locator.path, this.ctx, options.signal, candidate.source === 'bundled')
+    const files = this.files(candidate.source === 'bundled', locator.environment)
+    const parsed = await parseSkillFile(locator.path, this.ctx, files, options.signal)
     if (parsed === undefined) return undefined
     return {
       name: parsed.name,
@@ -242,13 +271,27 @@ export class FileSystemSkillProvider implements SkillProvider {
     return this.disposal
   }
 
-  private async roots(cwd: string | undefined): Promise<SkillRoot[]> {
+  /**
+   * Operations that read one root or file: the host filesystem directly for trusted host roots, else `ctx.fs` or,
+   * in a non-local environment, that environment's files.
+   */
+  private files(trustedHost: boolean, environment: string | undefined): SkillFileSystem | undefined {
+    if (trustedHost) return undefined
+    if (environment === undefined) return optionalFileSystem(this.ctx)
+    const environmentFiles = this.environmentFiles
+    return environmentFiles === undefined
+      ? unavailableFiles(environment)
+      : environmentFiles.files.files(environmentFiles.environments.handle(environment))
+  }
+
+  private async roots(cwd: string | undefined, environment: string | undefined): Promise<SkillRoot[]> {
     const roots: SkillRoot[] = []
     if (this.includeDefaultRoots && cwd !== undefined) {
-      const projectRoot = await findProjectRoot(resolve(cwd), optionalFileSystem(this.ctx))
+      const projectRoot = await findProjectRoot(resolve(cwd), this.files(false, environment))
+      const place = environment === undefined ? { projectRoot } : { projectRoot, environment }
       roots.push(
-        { path: join(projectRoot, '.dsh/skills'), source: 'project-dsh', rank: PROJECT_DSH_RANK, projectRoot },
-        { path: join(projectRoot, '.agents/skills'), source: 'project-agents', rank: PROJECT_AGENTS_RANK, projectRoot },
+        { path: join(projectRoot, '.dsh/skills'), source: 'project-dsh', rank: PROJECT_DSH_RANK, ...place },
+        { path: join(projectRoot, '.agents/skills'), source: 'project-agents', rank: PROJECT_AGENTS_RANK, ...place },
       )
     }
     roots.push(...this.customSkillDirs.map(path => ({ path, source: 'custom' as const, rank: CUSTOM_RANK })))
@@ -504,19 +547,9 @@ class SkillWatchManager {
       usePolling: this.config.usePolling,
       interval: this.config.pollIntervalMs,
     })
-    const handle: WatchHandle = {
-      mode,
-      close: () => watcher.close(),
-    }
     let ready = false
     const readiness = Promise.withResolvers<undefined>()
     const signal = this.lifecycle.signal
-    if (signal.aborted) {
-      await this.closeWatcher(handle)
-      signal.throwIfAborted()
-    }
-    const onAbort = (): void => { readiness.reject(signal.reason) }
-    signal.addEventListener('abort', onAbort, { once: true })
     const onError = (error: unknown): void => {
       if (!ready) {
         readiness.reject(error)
@@ -524,6 +557,24 @@ class SkillWatchManager {
       }
       this.handleWatcherError(state, error)
     }
+    const handle: WatchHandle = {
+      mode,
+      close: () => {
+        // `close()` drops every listener but leaves a scheduled write-settle
+        // poll; its straggler stats a file this teardown is deleting, which
+        // Windows reports as EPERM, and an 'error' emission with no listener
+        // is rethrown as an uncaught exception. Re-attach across the close.
+        const closing = watcher.close()
+        watcher.on('error', onError)
+        return closing
+      },
+    }
+    if (signal.aborted) {
+      await this.closeWatcher(handle)
+      signal.throwIfAborted()
+    }
+    const onAbort = (): void => { readiness.reject(signal.reason) }
+    signal.addEventListener('abort', onAbort, { once: true })
     watcher.on('error', onError)
     watcher.once('ready', () => {
       ready = true
@@ -604,7 +655,7 @@ async function settleWatcherOpening(opening: Promise<void> | undefined): Promise
   if (opening === undefined) return
   try {
     await opening
-  } catch {
+  } catch (_watchStartupFailed) {
     // Watch startup already logged the underlying failure; teardown only contains it.
   }
 }
@@ -694,8 +745,10 @@ function containedSegments(root: string, path: string): string[] | undefined {
   return child.split(sep)
 }
 
+/** The local file tool behind an observation; a call bound to a non-local environment observed that environment's files. */
 function mutationToolName(actor: object | undefined): 'edit' | 'write' | undefined {
   if (actor === undefined || !('name' in actor)) return undefined
+  if ('environment' in actor && actor.environment !== undefined) return undefined
   const value = actor.name
   return value === 'edit' || value === 'write' ? value : undefined
 }
@@ -720,18 +773,33 @@ function hasErrorCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code
 }
 
-async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Promise<SkillCandidate[]> {
+/**
+ * Unavailable operations of an environment no `environments` service serves; every read fails, so the roots there are
+ * skipped and reported.
+ */
+function unavailableFiles(environment: string): SkillFileSystem {
+  const fail = (): never => {
+    throw new SkillError(`environment "${environment}" is unavailable: no execution environment registry is loaded`, 'SKILL_READ_FAILED')
+  }
+  return { resolve: fail, stat: fail, listDir: fail, readText: fail, processPath: fail }
+}
+
+async function discoverRoot(
+  root: SkillRoot, ctx: Context, provider: string, files: SkillFileSystem | undefined,
+): Promise<SkillCandidate[]> {
   const skills: SkillCandidate[] = []
-  const entries = await listSkillRootEntries(root, ctx)
+  const entries = await listSkillRootEntries(root, ctx, files)
+  const place = root.environment === undefined ? {} : { environment: root.environment }
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (root.skipSystem && entry.name === '.system') continue
-    const locator = entry.type === 'directory'
-      ? { path: join(entry.path, 'SKILL.md'), directory: entry.path }
-      : entry.type === 'file' && entry.name.endsWith('.md')
-        ? { path: entry.path, directory: root.path }
-        : undefined
+    let locator: LocalLocator | undefined
+    if (entry.type === 'directory') {
+      locator = { path: join(entry.path, 'SKILL.md'), directory: entry.path, ...place }
+    } else if (entry.type === 'file' && entry.name.endsWith('.md')) {
+      locator = { path: entry.path, directory: root.path, ...place }
+    }
     if (locator === undefined) continue
-    const parsed = await parseSkillFile(locator.path, ctx, undefined, root.trustedHost === true)
+    const parsed = await parseSkillFile(locator.path, ctx, files)
     if (parsed === undefined) continue
     skills.push({
       name: parsed.name,
@@ -750,13 +818,12 @@ async function discoverRoot(root: SkillRoot, ctx: Context, provider: string): Pr
   return skills
 }
 
-async function listSkillRootEntries(root: SkillRoot, ctx: Context): Promise<SkillRootEntry[]> {
-  const fs = optionalFileSystem(ctx)
-  if (fs !== undefined && root.trustedHost !== true) return await listSkillRootEntriesFromFileSystem(root, fs)
+async function listSkillRootEntries(root: SkillRoot, ctx: Context, files: SkillFileSystem | undefined): Promise<SkillRootEntry[]> {
+  if (files !== undefined) return await listSkillRootEntriesFromFileSystem(root, files)
   return await listSkillRootEntriesFromNode(root, ctx)
 }
 
-async function listSkillRootEntriesFromFileSystem(root: SkillRoot, fs: FileSystem): Promise<SkillRootEntry[]> {
+async function listSkillRootEntriesFromFileSystem(root: SkillRoot, fs: SkillFileSystem): Promise<SkillRootEntry[]> {
   try {
     return (await fsListDir(fs, root.path)).map(entryFromFs)
   } catch (error) {
@@ -765,7 +832,7 @@ async function listSkillRootEntriesFromFileSystem(root: SkillRoot, fs: FileSyste
   }
 }
 
-async function fsListDir(fs: FileSystem, path: string): Promise<FsDirEntry[]> {
+async function fsListDir(fs: SkillFileSystem, path: string): Promise<FsDirEntry[]> {
   const target = await fs.resolve(path)
   return await fs.listDir(target)
 }
@@ -794,8 +861,10 @@ async function listSkillRootEntriesFromNode(root: SkillRoot, ctx: Context): Prom
   return result
 }
 
-async function parseSkillFile(path: string, ctx: Context, signal?: AbortSignal, trustedHost = false): Promise<ParsedSkill | undefined> {
-  const raw = await readSkillText(ctx, path, signal, trustedHost)
+async function parseSkillFile(
+  path: string, ctx: Context, files: SkillFileSystem | undefined, signal?: AbortSignal,
+): Promise<ParsedSkill | undefined> {
+  const raw = await readSkillText(ctx, path, files, signal)
   signal?.throwIfAborted()
   if (raw === undefined) {
     return undefined
@@ -843,11 +912,12 @@ function optionalFileSystem(ctx: Context): FileSystem | undefined {
   return ctx.get('fs')
 }
 
-async function readSkillText(ctx: Context, path: string, signal?: AbortSignal, trustedHost = false): Promise<SkillText | undefined> {
+async function readSkillText(
+  ctx: Context, path: string, files: SkillFileSystem | undefined, signal?: AbortSignal,
+): Promise<SkillText | undefined> {
   signal?.throwIfAborted()
-  const fs = optionalFileSystem(ctx)
-  if (fs !== undefined && !trustedHost) {
-    return await readSkillTextFromFileSystem(ctx, fs, path, signal)
+  if (files !== undefined) {
+    return await readSkillTextFromFileSystem(ctx, files, path, signal)
   }
   try {
     const resolvedPath = await realpath(path)
@@ -855,12 +925,12 @@ async function readSkillText(ctx: Context, path: string, signal?: AbortSignal, t
   } catch (error) {
     signal?.throwIfAborted()
     if (isAbsentSkillPathError(error)) return undefined
-    throw error
+    throw new SkillError(`failed to read skill file ${path}: ${errorMessage(error)}`, 'SKILL_READ_FAILED', { cause: error })
   }
 }
 
 async function readSkillTextFromFileSystem(
-  ctx: Context, fs: FileSystem, path: string, signal?: AbortSignal,
+  ctx: Context, fs: SkillFileSystem, path: string, signal?: AbortSignal,
 ): Promise<SkillText | undefined> {
   // A missing or temporarily inaccessible skill file is not fatal to discovery.
   signal?.throwIfAborted()
@@ -942,7 +1012,7 @@ function findClosingFrontmatter(raw: string, start: number): { start: number; bo
   }
 }
 
-async function findProjectRoot(cwd: string, fs: FileSystem | undefined): Promise<string> {
+async function findProjectRoot(cwd: string, fs: SkillFileSystem | undefined): Promise<string> {
   let current = cwd
   while (true) {
     if (await pathExists(join(current, '.git'), fs)) {
@@ -954,14 +1024,14 @@ async function findProjectRoot(cwd: string, fs: FileSystem | undefined): Promise
   }
 }
 
-async function pathExists(path: string, fs: FileSystem | undefined): Promise<boolean> {
+async function pathExists(path: string, fs: SkillFileSystem | undefined): Promise<boolean> {
   if (fs !== undefined) {
     return await pathExistsInFileSystem(path, fs)
   }
   return await pathExistsInNode(path)
 }
 
-async function pathExistsInFileSystem(path: string, fs: FileSystem): Promise<boolean> {
+async function pathExistsInFileSystem(path: string, fs: SkillFileSystem): Promise<boolean> {
   let target
   try {
     target = await fs.resolve(path)
@@ -1042,8 +1112,4 @@ function optionalMetadata(data: Record<string, unknown>): { metadata?: Record<st
     return { metadata: value as Record<string, unknown> }
   }
   return {}
-}
-
-function errorMessage(error: unknown): string {
-  return String(error)
 }

@@ -19,6 +19,12 @@
     },
     {
       "path": "../../core/tools"
+    },
+    {
+      "path": "../tool-registry-native"
+    },
+    {
+      "path": "../tool-registry-ptc"
     }
   ]
 }

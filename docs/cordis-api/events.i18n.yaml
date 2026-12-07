@@ -9,29 +9,29 @@
   en: 9d809e3de33dd783
   zh: b965aee4a65c6c1a
 /events/ctx-parallel-name-args:
-  en: e583c71acb606915
-  zh: 0560679b20f8d7f0
+  en: c724ffe666319f0b
+  zh: c9d0819caaea11d9
 /events/ctx-emit-name-args:
-  en: ff6f4023b66f8164
-  zh: af16d24d663a7eb7
+  en: 7ad66c6fc16bde3a
+  zh: d7bc8bb60687b186
 /events/ctx-serial-name-args:
-  en: c431c0e3ac72e854
-  zh: c43b7d899ea8161c
+  en: a9788a54cc08dbdf
+  zh: 67bb12ba4f01f87e
 /events/ctx-bail-name-args:
-  en: 85b8b2178c3e3c33
-  zh: ad8af3e0743e231c
+  en: bc8fe4277fee9953
+  zh: 3325e46e9d73a66e
 /events/ctx-waterfall-name-args:
-  en: 3b32d0511b7da48b
-  zh: e0ac62e59d8e2152
+  en: 4c469e8ed39f2578
+  zh: 3eb46d40a21ce85a
 /events/ctx-on-name-listener-options:
-  en: 74a1fe55f4a47ec8
-  zh: 87d37038af3bab0e
+  en: 760104e5283c1997
+  zh: 5daa36f0e5ef6cb3
 /events/ctx-once-name-listener-options:
-  en: 64802f0580705984
-  zh: 3f6ce2d7ce1e760d
+  en: 5110d367d66babf4
+  zh: d9fca4b163884720
 /events/eventoptions:
-  en: 937453f689836c80
-  zh: ebf0cc0f28127245
+  en: bf86a7cbe499d246
+  zh: c610517e83fea9ed
 /events/dispatchmode:
-  en: 1c8548fb249ed794
-  zh: 86b92a28f39b2a12
+  en: 1b26c264b43bba41
+  zh: 6b953d0e860c3ec7
