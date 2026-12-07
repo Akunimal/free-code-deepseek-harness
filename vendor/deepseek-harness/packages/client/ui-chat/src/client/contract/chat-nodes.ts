@@ -3,6 +3,7 @@ import type {
   ConversationLocation, ConversationViewNode, ModelRetryNode, RunningToolCall,
   ToolCallBlock,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ChatGroupTree } from './group-tree.ts'
 
 /** Final Chat render unit produced by a Chat business Definition. */
 export interface ChatConversationViewNode extends ConversationViewNode {
@@ -10,6 +11,13 @@ export interface ChatConversationViewNode extends ConversationViewNode {
   readonly anchorSeq: number
   readonly location: ConversationLocation
   readonly visibility: 'visible' | 'hidden'
+  /**
+   * Group-tree position, visible or hidden; absence joins the surrounding step
+   * run. An `exchange` Node's Turn and every later Turn before the next opening
+   * Turn form one exchange; the latest loaded exchange starts at the last loaded
+   * opening Turn, or at the first loaded Turn when none is loaded.
+   */
+  readonly groupTree?: ChatGroupTree | undefined
 }
 
 /** Merge-extensible payload registry keyed by final Chat renderer kind. */
@@ -57,6 +65,10 @@ export interface ManualCompactionChatData {
 export interface RetryChatData {
   readonly attempts: readonly ModelRetryNode[]
   readonly current: ModelRetryNode
+  /** The latest retry has started and its Step is still open, so its request is in flight. */
+  readonly inFlight: boolean
+  /** The last retry started in the last Step of a Turn that ended with an error. */
+  readonly failed: boolean
 }
 
 /** One provider/model route that contributed a billed request attempt. */

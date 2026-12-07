@@ -1,34 +1,174 @@
-/* Plugin manager page: a centred column with its header, notices, and the package cards. */
+/* Plugin manager page: the main header and content share one scroller; the header bar retains its flow height.
+   The More list has a separate fixed head, and detail views scroll with their content.
+
+   Hover affordances sit under @media (hover: hover): a tap latches :hover, which
+   would strand a card, row, or control in its pointer-only state. Text fields take
+   a 16px floor under @media (pointer: coarse): iOS Safari zooms the visual viewport
+   for a focused field under 16px and leaves the page pannable afterwards. */
 
 .page {
+  --plugin-page-inset: clamp(24px, 4vw, 48px);
+  /* Every head row's top inset; the collapsed page bar narrows it. */
+  --plugin-page-top-inset: 28px;
+  --bundle-progress-size: 14px;
+  --bundle-toggle-gap: 8px;
+  /* A card head's inset, icon size, and gap after the icon; a card's reason lines align under its title from these. */
+  --card-head-inset: 8px;
+  --card-icon-size: 48px;
+  --card-head-gap: 14px;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  /* Inline inset only: the 28px top inset belongs to the head row
+     (`.pageHead`, `.detailTop`, `.moreHead`). macOS window dragging is owned by a row's own box,
+     so an inset above that box leaves a top strip no drag region covers. */
+  padding: 0 var(--plugin-page-inset);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (max-width: 767px) {
+  .page {
+    --plugin-page-inset: 20px;
+  }
+}
+
+.page > * {
+  flex: none;
+  width: 100%;
+  max-width: 960px;
+}
+
+.pageBody > .pageBar {
+  container: plugin-page-bar / inline-size;
+  align-self: flex-start;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: calc(100% + 2 * var(--plugin-page-inset) + var(--plugin-page-scrollbar-width, 0px));
+  max-width: none;
+  margin-inline: calc(-1 * var(--plugin-page-inset));
+  box-sizing: border-box;
+  padding-inline: var(--plugin-page-inset);
+}
+
+.pageBar > .pageHead {
+  align-self: center;
+  width: 100%;
+  max-width: 960px;
+}
+
+/* Spans the page's full width, so its scrollbar sits at the page edge, and re-centres the column inside. */
+.page > .pageBody {
+  flex: 1;
+  min-height: 0;
+  width: calc(100% + 2 * var(--plugin-page-inset));
+  max-width: none;
+  margin-inline: calc(-1 * var(--plugin-page-inset));
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 32px;
   box-sizing: border-box;
-  height: 100%;
-  overflow: auto;
-  /* Inline and bottom insets only: the 28px top inset belongs to the head row
-     (`.pageHead`, `.detailTop`). macOS window dragging is owned by a row's own box,
-     so an inset above that box leaves a top strip no drag region covers. */
-  padding: 0 clamp(24px, 4vw, 48px) 48px;
-  color: var(--dsw-alias-label-primary);
+  padding: 0 var(--plugin-page-inset) 48px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  position: relative;
+  scroll-padding-top: var(--plugin-header-scroll-padding, 0px);
 }
 
-.page > * {
+/* The initial list inset scrolls away; the scroll viewport meets the fixed bar directly. */
+.page > :not(.pageBody) + .pageBody {
+  padding-top: 32px;
+}
+
+.pageBody > * {
+  flex: none;
   width: 100%;
   max-width: 960px;
 }
 
+/* Endpoint copies never enter the scroll layout or the accessibility tree. */
+.pageBody > .pageBar[data-measuring] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.pageBody > .pageBar[data-natural] {
+  position: sticky;
+  top: 0;
+  height: var(--plugin-header-rest-height);
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* The bar preserves scroll flow; the header owns only its painted native drag box.
+   Chromium collects that box without applying clip-path. */
+.pageBar[data-natural] .pageHead {
+  position: relative;
+  height: var(--plugin-header-paint-height);
+  padding-top: 0;
+  clip-path: inset(0);
+  pointer-events: auto;
+}
+
+.pageBar[data-natural] .pageHeading {
+  display: contents;
+}
+
+.pageBar[data-natural] [data-plugin-header-part] {
+  position: absolute;
+  left: var(--plugin-part-x);
+  top: var(--plugin-part-y);
+  width: var(--plugin-part-width);
+  margin: 0;
+  pointer-events: auto;
+}
+
+.pageBar[data-natural] .pageTabs {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pageBar[data-natural] .pageTabList {
+  pointer-events: auto;
+}
+
+.pageBar[data-natural]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--plugin-header-paint-height, var(--plugin-header-rest-height));
+  background: var(--dsw-alias-bg-base);
+  pointer-events: none;
+}
+
+.pageBar[data-natural][data-compact]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: var(--plugin-header-compact-height);
+  box-sizing: border-box;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
 .pageHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   box-sizing: border-box;
   /* The page's former top inset: the row starts at the window's top edge, so the whole
      strip above the page content drags the window. */
-  padding-top: 28px;
+  padding-top: var(--plugin-page-top-inset);
 }
 
 /* macOS hiddenInset titlebar: the frame's top clearance keeps the head below
@@ -36,7 +176,13 @@
    owns the window drag over its own box — clearance included — so this page's
    top strip drags without a frame band. */
 :global([data-platform='darwin']) .pageHead {
-  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
+  padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
+}
+
+.pageHeading {
+  min-width: 0;
+  max-width: 100%;
+  order: 1;
 }
 
 .pageTitle {
@@ -66,10 +212,14 @@
 
 .toolbar {
   display: flex;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 16px;
+  gap: 8px 16px;
+  min-width: 0;
+  white-space: nowrap;
+  order: 2;
 }
 
 .addMenu {
@@ -104,7 +254,6 @@
 }
 
 .status,
-.failure p,
 .empty {
   margin: 0;
   font-size: 13px;
@@ -112,11 +261,79 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* A failure the page retries in place, with the geometry of `.approval`. */
 .failure {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 18%, transparent);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+}
+
+/* The 16px glyph is centred on the first row, whose 28px height the retry button sets. */
+.failureIcon {
+  flex: none;
+  margin-block: 6px;
   color: var(--dsw-alias-state-error-primary);
+}
+
+/* The sentence, a wrapped retry, and the failure rows start at the same inline position. */
+.failureBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The retry stays at the trailing edge until the sentence would be narrower than 240px, then moves under it. */
+.failureHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 12px;
+}
+
+.failureText {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  padding-block: 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The button has a fixed height, so its label stays on one line and the button keeps its own width. */
+.failureRetry {
+  flex: none;
+  white-space: nowrap;
+}
+
+.failureList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.failureName {
+  display: block;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.failureMessage {
+  display: block;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .statusWithDot {
@@ -133,33 +350,48 @@
 
 .groupHead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
 }
 
 .groupTitle {
+  flex: 1;
   margin: 0;
   font-size: 14px;
   line-height: 22px;
   font-weight: 500;
 }
 
-.count {
+.groupMore {
+  flex: none;
+  gap: 4px;
+  /* Like .card, the hover surface reaches 8px past the trailing content edge. */
+  margin-inline-end: -8px;
+  padding: 0 8px;
   font-size: 14px;
-  color: var(--dsw-alias-label-caption);
-  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+  font-weight: 400;
+  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 60%, var(--dsw-alias-label-tertiary));
 }
 
-/* The group's explanation, folded behind a hover/focus tooltip. */
-.groupInfo {
-  display: inline-flex;
+.groupMore:focus-visible {
+  color: var(--dsw-alias-label-secondary);
+}
+
+@media (hover: hover) {
+  .groupMore:hover {
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+.moreHead {
   align-items: center;
-  align-self: center;
-  color: var(--dsw-alias-label-caption);
+  gap: 8px;
 }
 
-.groupInfo:hover,
-.groupInfo:focus-visible {
+.moreBack {
+  width: 28px;
+  padding: 0;
   color: var(--dsw-alias-label-secondary);
 }
 
@@ -226,8 +458,8 @@
 .cardHead {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 8px;
+  gap: var(--card-head-gap);
+  padding: var(--card-head-inset);
 }
 
 .cardIcon {
@@ -235,12 +467,17 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: var(--card-icon-size);
+  height: var(--card-icon-size);
   /* The same hairline frame as the component rows below. */
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
   color: var(--dsw-alias-label-secondary);
+}
+
+/* A card's reason lines start under its title. */
+.card > .reason {
+  padding: 0 var(--card-head-inset) var(--card-head-inset) calc(var(--card-head-inset) + var(--card-icon-size) + var(--card-head-gap));
 }
 
 .packageImage {
@@ -281,8 +518,16 @@
   position: relative;
 }
 
-.cardLink:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+/* Press feedback carries the tap: with hover fenced off, a card would otherwise
+   read as inert between touch-down and release. */
+.cardLink:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (hover: hover) {
+  .cardLink:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .cardOpen {
@@ -350,9 +595,9 @@
 .skeletonDescription { width: min(280px, 85%); }
 .skeletonIcon { border-color: transparent; }
 
-/* Keep text-column metrics while leaving the action area blank. */
+/* Switch.module.css owns the 36px switch; ongoing StateDot occupies the reserved progress size. */
 .skeletonActions {
-  width: 36px;
+  width: calc(36px + var(--bundle-toggle-gap) + var(--bundle-progress-size));
   height: 20px;
 }
 
@@ -375,6 +620,27 @@
   gap: 8px;
 }
 
+.bundleToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--bundle-toggle-gap);
+}
+
+.toggleProgress {
+  display: inline-flex;
+  width: var(--bundle-progress-size);
+  height: var(--bundle-progress-size);
+}
+
+.progressAnnouncement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* The toolbar's icon action, round like the message-row actions. */
 .iconButton {
   display: inline-flex;
@@ -389,9 +655,15 @@
   cursor: pointer;
 }
 
-.iconButton:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-secondary);
+.iconButton:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+@media (hover: hover) {
+  .iconButton:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
 }
 
 .iconButton:disabled {
@@ -437,7 +709,7 @@
    and the outline hover rebinds to a red wash instead of the gray one. */
 .danger {
   color: var(--dsw-alias-state-error-primary);
-  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
+  --dsh-button-outline-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
   --dsw-alias-interactive-bg-hover: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
 }
 
@@ -469,8 +741,14 @@
   cursor: pointer;
 }
 
-.deleteButton:hover:not(:disabled) {
+.deleteButton:active:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover-danger, var(--dsw-alias-interactive-bg-hover));
+}
+
+@media (hover: hover) {
+  .deleteButton:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover-danger, var(--dsw-alias-interactive-bg-hover));
+  }
 }
 
 .deleteButton:disabled {
@@ -482,7 +760,6 @@
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }
-
 
 .reason {
   margin: 0;
@@ -515,8 +792,9 @@
   max-height: min(800px, 100%);
 }
 
-/* The spec screen's content scrolls inside the card when the guide is open on a short viewport; the footer stays put. */
-.installContent {
+/* The spec screen's content, and an update's outcome, scroll inside the card on a short viewport; the footer stays put. */
+.installContent,
+.updateContent {
   min-height: 0;
   overflow-y: auto;
 }
@@ -604,8 +882,10 @@
   cursor: pointer;
 }
 
-.guideToggle:hover {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .guideToggle:hover {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .guideChevron {
@@ -735,8 +1015,10 @@
   cursor: pointer;
 }
 
-.registryToggle:hover:not(:disabled) {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .registryToggle:hover:not(:disabled) {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .registryToggle:disabled {
@@ -768,7 +1050,7 @@
   gap: 4px;
   box-sizing: border-box;
   width: min(440px, calc(100vw - 24px));
-  margin: 0;
+
   padding: 8px;
   border: 0;
   /* An opaque layer keeps the registry form controls readable over the dialog. */
@@ -777,6 +1059,23 @@
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
   min-width: 0;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));
+  overflow-x: hidden;
+  overflow-y: auto;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  position-area: none;
+  top: max(12px, calc(anchor(bottom) + 6px));
+  bottom: 12px;
+  left: 12px;
+  right: max(12px, anchor(right));
+  position-try-fallbacks: --dsh-registry-window, --dsh-registry-opposite, --dsh-registry-wide-opposite, --dsh-registry-tall, --dsh-registry-viewport;
+  align-self: start;
+  justify-self: end;
+  height: fit-content;
+  min-height: 0;
+  margin: 0;
 }
 
 .registryOption {
@@ -789,8 +1088,10 @@
   cursor: pointer;
 }
 
-.registryOption:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+@media (hover: hover) {
+  .registryOption:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 /* An offered registry is one row: the radio beside its title and the line under it. */
@@ -868,7 +1169,8 @@ label.registryOption {
 }
 
 /* The installing, installed, and failed screens: a head row, the centred
-   state, the subject card, then the details toggle beside the screen's action. */
+   state, the subject card, then the details toggle beside the screen's foot
+   actions; the installed screen's primary button sits below the scrolling region. */
 .wizard {
   display: flex;
   flex: 1 1 auto;
@@ -879,14 +1181,23 @@ label.registryOption {
   padding: 16px 20px 0;
 }
 
-/* Everything under the head: it scrolls when the runs' output makes the screen taller than the card. */
+/* Everything under the head: it scrolls when the runs' output makes the screen taller than the card.
+   The 4px gutter keeps focus rings at its edges, such as the details toggle's (2px offset, 2px width), inside its clip. */
 .wizardScroll {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
   min-height: 0;
+  margin: -4px;
+  padding: 4px;
   overflow-y: auto;
+}
+
+/* Only the scrolling region gives up height on a short card; its blocks and the pinned action keep theirs. */
+.wizardScroll > *,
+.wizard > .wide {
+  flex: none;
 }
 
 .wizardHead {
@@ -924,9 +1235,11 @@ label.registryOption {
   cursor: pointer;
 }
 
-.wizardClose:hover {
-  background: var(--dsw-alias-bg-layer-3);
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .wizardClose:hover {
+    background: var(--dsw-alias-bg-layer-3);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .wizardHero {
@@ -989,6 +1302,15 @@ label.registryOption {
   overflow-wrap: anywhere;
 }
 
+.subjectSpec {
+  margin: 0;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+
 .subjectDesc,
 .subjectMeta {
   margin: 0;
@@ -1021,6 +1343,13 @@ label.registryOption {
   font-size: 13px;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
+}
+
+/* A solid ring: Chromium's `auto` ring keeps its contrast band even when pointer modality clears the ring color. */
+.detailsToggle:focus-visible {
+  border-radius: var(--dsw-radius-xs);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 .detailsChevron {
@@ -1171,16 +1500,21 @@ label.registryOption {
    same drag ownership: it marks itself `data-window-drag`, so this row's own box
    is the window's draggable geometry. The detail container below stays
    content: marking it would drag the window over its text and form labels. */
-.detailTop {
+.detailTop,
+.moreHead {
   display: flex;
-  flex-direction: column;
-  /* The same 28px top inset `.pageHead` carries, so the row starts at the window's
+  /* The same top inset `.pageHead` carries, so the row starts at the window's
      top edge and the strip above the detail content drags the window. */
-  padding-top: 28px;
+  padding-top: var(--plugin-page-top-inset);
 }
 
-:global([data-platform='darwin']) .detailTop {
-  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
+.detailTop {
+  flex-direction: column;
+}
+
+:global([data-platform='darwin']) .detailTop,
+:global([data-platform='darwin']) .moreHead {
+  padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
 .crumb {
@@ -1196,8 +1530,10 @@ label.registryOption {
   cursor: pointer;
 }
 
-.crumb:hover {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .crumb:hover {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .crumb:focus-visible {
@@ -1361,6 +1697,11 @@ label.registryOption {
   border-bottom: 0;
 }
 
+.detail[data-plugin-detail='@deepseek-ai/dsh-cua-bundle'] .facts div,
+.detail[data-plugin-detail='@deepseek-ai/dsh-cua-bundle'] .row {
+  border-bottom-color: var(--dsw-alias-border-l3);
+}
+
 .rowLine {
   display: flex;
   align-items: center;
@@ -1422,9 +1763,11 @@ label.registryOption {
   cursor: pointer;
 }
 
-.rowOpen:hover .rowId {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+@media (hover: hover) {
+  .rowOpen:hover .rowId {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 .rowOpenIcon {
@@ -1432,8 +1775,10 @@ label.registryOption {
   color: var(--dsw-alias-label-tertiary);
 }
 
-.rowOpen:hover .rowOpenIcon {
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .rowOpen:hover .rowOpenIcon {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .rowState {
@@ -1451,12 +1796,619 @@ label.registryOption {
   color: var(--dsw-alias-state-error-primary);
 }
 
-
-
 .rowFailure {
   margin: 4px 0 0 56px;
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-state-error-primary);
   overflow-wrap: anywhere;
+}
+
+.toolbar[hidden] {
+  display: none;
+}
+
+/* Installed and contributed tabs under the page header at rest; the scrolled bar
+   pulls them onto the actions' row. */
+.pageTabs {
+  display: flex;
+  order: 3;
+  flex: 1 1 100%;
+}
+
+/* Keep spacing inside the compact bar, above its divider rather than outside the scroll viewport. */
+.pageBar[data-compact]:not([data-natural]) {
+  --plugin-page-top-inset: 16px;
+
+  padding-bottom: 16px;
+}
+
+/* With the sidebar open, native window controls sit in the sidebar rather than above the page. */
+:global([data-platform='darwin']) .pageBar[data-compact]:not([data-natural]) .pageHead {
+  padding-top: var(--plugin-page-top-inset);
+}
+
+/* Collapsing the sidebar moves those controls above the page; the compact bar then clears them. */
+:global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBar[data-compact]:not([data-natural]) .pageHead {
+  --plugin-page-top-inset: 8px;
+
+  padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
+}
+
+/* The collapsed bar's divider spans the page like the scrolled list and its scrollbar. */
+.pageBar[data-compact]:not([data-natural])::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  pointer-events: none;
+}
+
+.pageBar[data-compact]:not([data-natural]) .pageHead {
+  align-items: center;
+}
+
+.pageBar[data-compact]:not([data-natural]) .pageIntro {
+  display: none;
+}
+
+/* Visually hidden rather than removed, so the page keeps its only heading for assistive technology. */
+.pageBarWithTabs[data-compact]:not([data-natural]) .pageHeading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.pageBarWithTabs[data-compact]:not([data-natural]) .pageTabs {
+  order: 1;
+  flex: 0 0 auto;
+}
+
+.pageTabList {
+  width: fit-content;
+  min-width: 240px;
+}
+
+@container plugin-page-bar (width < 600px) {
+  .pageBarWithTabs .pageHead {
+    align-items: center;
+  }
+
+  .pageBarWithTabs .pageHeading {
+    flex-basis: 100%;
+  }
+
+  .pageBarWithTabs .pageTabs {
+    order: 2;
+    flex: 0 0 auto;
+  }
+
+  .pageBarWithTabs .toolbar {
+    order: 3;
+  }
+
+  .toolbarLabel {
+    display: none;
+  }
+
+  .pageHead .addButton,
+  .pageHead .addPrimary {
+    width: 32px;
+    min-width: 32px;
+    padding-inline: 0;
+  }
+
+  /* The icon actions keep their width; a wrapped update note stays within the head. */
+  .toolbar {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+
+  .updatesNote {
+    order: 3;
+    flex-basis: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+}
+
+/* Keep the usual tab width until the icon actions and their gaps need its space. */
+@container plugin-page-bar (width < 372px) {
+  .pageTabList {
+    min-width: 0;
+  }
+}
+
+/* The Installed groups keep the page's row gap inside their tab panel. */
+.installedPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* A contributed tab's own page: the crumb row, then the tab's content at the distance `.detailHead` keeps from the crumb. */
+.tabPage {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+/* The list toolbar's sentence about a manual refresh or the last update check; its count keeps a fixed digit width. */
+.updatesNote {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* The Refresh button's check count keeps its width while the digits change. */
+.refreshCount {
+  font-variant-numeric: tabular-nums;
+}
+
+.updatesNote[data-tone='info'] {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.updatesNote[data-tone='error'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* A bundle's Versions section: one summary row that unfolds into the newer versions or the registries asked. */
+.versionPanel {
+  container-type: inline-size;
+  overflow: hidden;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.versionSummary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.versionSummary {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  button.versionSummary:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.versionSummary[aria-expanded='true'] {
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+button.versionSummary:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.versionSummary[aria-expanded='true'] .detailsChevron,
+.versionSummaryEnd [aria-expanded='true'] .detailsChevron {
+  transform: rotate(180deg);
+}
+
+.versionGlyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+  corner-shape: round;
+}
+
+.versionGlyph[data-tone='info'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.versionGlyph[data-tone='success'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.versionGlyph[data-tone='warn'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.versionGlyph[data-tone='error'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.versionSummaryText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.versionSummaryTitle {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.versionSummarySub {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.versionSummaryEnd {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.versionBody {
+  padding: 0 16px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.versionRows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.versionRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content 56px;
+  align-items: center;
+  gap: 16px;
+  min-height: 28px;
+  padding: 12px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.versionRow:last-child {
+  border-bottom: 0;
+}
+
+.versionMain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.versionTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.versionNumber {
+  font-family: var(--ds-font-family-code);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.versionRow[data-blocked] .versionNumber,
+.versionNumber[data-old] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.versionNote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.versionNote[data-tone='warn'] {
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary));
+}
+
+.versionDate {
+  flex: none;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.versionAction {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  min-width: 56px;
+}
+
+.versionLog {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.versionMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 12px 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.versionFact {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.versionFact dt {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.versionFact dd {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.versionHint {
+  display: inline-flex;
+  border-radius: 999px;
+  corner-shape: round;
+}
+
+.versionHint:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+.versionSpacer {
+  flex: 1;
+}
+
+/* The update dialog: the versions it moves between, then the Host's steps and the outcome. */
+.updateDialog {
+  width: min(460px, 100%);
+  max-height: min(800px, 100%);
+}
+
+.updateBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.updateVersions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 20px 16px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.updateVersions .versionNumber {
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.updateVersions .versionNumber[data-old] {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.updateText {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.updateOutcome {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.updateOutput {
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.updateSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  list-style: none;
+}
+
+.updateStep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.updateStep > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.updateStepDot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--dsw-alias-label-secondary);
+  corner-shape: round;
+}
+
+.updateStep[data-state='done'] .updateStepDot {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.updateStep[data-state='failed'] .updateStepDot {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.updateStep[data-state='unknown'] .updateStepDot {
+  border: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+@container (max-width: 460px) {
+  .versionRow {
+    grid-template-columns: minmax(0, 1fr) 56px;
+    gap: 4px 12px;
+  }
+
+  .versionMain {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .versionDate {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .versionAction {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .versionMeta {
+    gap: 8px 16px;
+  }
+
+  .versionMeta > label {
+    flex-basis: 100%;
+  }
+
+  .versionSpacer {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .installField input[type='text'],
+  .registryCustomField,
+  .partsFilter input {
+    font-size: 16px;
+  }
+}
+
+@position-try --dsh-registry-window {
+  position-area: none;
+  top: max(12px, calc(anchor(bottom) + 6px));
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  margin: 0;
+  align-self: safe start;
+  justify-self: safe start;
+}
+
+@position-try --dsh-registry-opposite {
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: max(12px, calc(anchor(top) + 6px));
+  align-self: end;
+}
+
+@position-try --dsh-registry-wide-opposite {
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: max(12px, calc(anchor(top) + 6px));
+  left: 12px;
+  right: 12px;
+  align-self: end;
+  justify-self: safe start;
+}
+
+@position-try --dsh-registry-tall {
+  position-area: none;
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: 12px;
+  left: 12px;
+  right: max(12px, anchor(right));
+  margin: 0;
+  align-self: safe start;
+  justify-self: end;
+}
+
+@position-try --dsh-registry-viewport {
+  position-area: none;
+  inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
+  margin: 0;
+  align-self: safe start;
+  justify-self: safe start;
 }

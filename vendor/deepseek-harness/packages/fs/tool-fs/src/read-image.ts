@@ -1,8 +1,9 @@
 /**
  * The model-facing `read_image` tool commits a PNG/JPEG/WebP/GIF file. A path
  * without a file extension is identified from its file signature, while the
- * attachment service's full decode stays authoritative. The mounted `ctx.fs`
- * backend owns path resolution and read access; names only declare media type.
+ * attachment service's full decode stays authoritative. The files of the call's
+ * environment (`ctx.fs` locally) own path resolution and read access; names only
+ * declare media type.
  *
  * The route gate is deliberately stricter than the host upload preflight. An
  * image-reading tool is useful only when the exact calling route can inspect
@@ -13,14 +14,17 @@
 
 import { basename, extname } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { AttachmentError, AttachmentId } from '@deepseek-ai/dsh-attachment'
+import { AttachmentError, type AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment'
-import { extractTextFromImage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-fs'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { ImageInputError } from './image-error.ts'
 import { resolveRegularReadTarget } from './read-target.ts'
+import type { CallFileSelection } from './environment.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** Extensions `read_image` accepts; magic-byte validation at the attachment service stays authoritative. */
 const IMAGE_EXTENSIONS: Readonly<Record<string, ImageMediaType>> = {
@@ -63,6 +67,7 @@ export function sniffImageMediaType(data: Uint8Array): ImageMediaType | undefine
 const IMAGE_VALUE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
+  required: true,
   properties: {
     attachmentId: { type: 'string', required: true },
     mediaType: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'], required: true },
@@ -83,8 +88,9 @@ const IMAGE_VALUE_SCHEMA = {
 
 /** The structured outcome declared by the `read_image` output schema. */
 export interface ImageReadValue {
+  /** Canonical absolute path in the filesystem provider's execution world. */
   path: string
-  image?: {
+  image: {
     attachmentId: string
     mediaType: ImageMediaType
     bytes: number
@@ -97,7 +103,6 @@ export interface ImageReadValue {
       height: number
     }
   }
-  ocrText?: string
 }
 
 /**
@@ -110,41 +115,36 @@ export function imageMediaTypeForPath(filePath: string): ImageMediaType | undefi
 }
 
 /**
- * Resolve image capability for the calling route. Resolves the session's
- * latest routed provider/model (request header config, then agent options).
+ * Enforce the strict image-capability gate for the calling route. Resolves the
+ * session's latest routed provider/model (request header config, then agent
+ * options) and requires the exact resolved route to declare `image` input explicitly.
  * @param ctx - the plugin context used to resolve the optional `llm` service.
  * @param exec - the tool-execution context supplying the calling agent.
  * @param requestedPath - the raw, not-yet-resolved path rendered in refusal messages.
- * @returns the exact model and whether it declares image input.
+ * @throws ToolContextUnavailableError when no Agent route or `llm` service is available.
+ * @throws ImageInputError `MODEL_DOES_NOT_SUPPORT_IMAGES` when the route does not declare image input.
  */
-export async function resolveImageRoute(
-  ctx: Context,
-  exec: ToolExecution,
-  requestedPath: string,
-): Promise<{ model: string; vision: boolean }> {
+export async function assertImageCapableRoute(ctx: Context, exec: ToolExecution, requestedPath: string): Promise<void> {
   const routed = exec.agent?.session.requestHeader()?.config
   const provider = routed?.provider ?? exec.agent?.options.provider
   const model = routed?.model ?? exec.agent?.options.model
   const llm = ctx.get('llm')
   if (provider === undefined || model === undefined || llm === undefined) {
-    throw new Error(`cannot read "${requestedPath}" as an image: the current model route could not be resolved`)
+    throw new ToolContextUnavailableError(`cannot read "${requestedPath}" as an image: the current model route could not be resolved`)
   }
   const active = await llm.resolveModelInfo(provider, model, exec.signal)
-  return { model, vision: active.inputModalities?.includes('image') === true }
-}
-
-/** Preserve the historical guard for callers that require a vision route. */
-export async function assertImageCapableRoute(ctx: Context, exec: ToolExecution, requestedPath: string): Promise<void> {
-  const route = await resolveImageRoute(ctx, exec, requestedPath)
-  if (!route.vision) {
-    throw new Error(`cannot read "${requestedPath}" as an image: model "${route.model}" does not declare image input; OCR is available for text-only requests`)
+  if (active.inputModalities === undefined || !active.inputModalities.includes('image')) {
+    throw new ImageInputError(
+      `cannot read "${requestedPath}" as an image: model "${model}" does not declare image input; switch to an image-capable model to read images`,
+      'MODEL_DOES_NOT_SUPPORT_IMAGES',
+    )
   }
 }
 
 /** Refuse a media type outside the deployment's accepted set, naming the offending path. */
 function assertDeploymentAccepts(attachments: AttachmentStore, mediaType: ImageMediaType, displayPath: string): void {
   if (!attachments.imageLimits.mediaTypes.includes(mediaType)) {
-    throw new Error(`cannot read "${displayPath}": ${mediaType} images are not accepted by this deployment`)
+    throw new ImageInputError(`cannot read "${displayPath}": ${mediaType} images are not accepted by this deployment`, 'IMAGE_UNSUPPORTED_FORMAT')
   }
 }
 
@@ -154,9 +154,9 @@ function assertDeploymentAccepts(attachments: AttachmentStore, mediaType: ImageM
  * @param image - the image metadata from the output schema.
  * @returns the branded attachment reference.
  */
-export function imageRefFromValue(image: NonNullable<ImageReadValue['image']>): ImageAttachmentRef {
+export function imageRefFromValue(image: ImageReadValue['image']): ImageAttachmentRef {
   return {
-    attachmentId: AttachmentId(image.attachmentId),
+    attachmentId: brandString<AttachmentId>(image.attachmentId),
     mediaType: image.mediaType,
     bytes: image.bytes,
     width: image.width,
@@ -176,7 +176,7 @@ export function imageRefFromValue(image: NonNullable<ImageReadValue['image']>): 
  * @param image - the image metadata to summarize.
  * @returns the model-facing envelope; the image itself rides the adjacent image block.
  */
-export function formatImageReadOutput(displayPath: string, image: NonNullable<ImageReadValue['image']>): string {
+export function formatImageReadOutput(displayPath: string, image: ImageReadValue['image']): string {
   let scaled = ''
   if (image.originalDimensions !== undefined) {
     // Integer rounding can give the two axes slightly different ratios, so the
@@ -198,20 +198,84 @@ ${image.mediaType} image, ${image.width}x${image.height} px, ${image.bytes} byte
 /**
  * Project one structured image read into its model-facing envelope and image.
  * @param value - the image-read outcome.
- * @returns OCR text or the image envelope and attachment used by native and nested dispatches.
+ * @returns the two content blocks used by native and nested dispatches.
  */
 function imageReadContent(value: ImageReadValue): ContentBlock[] {
-  if (value.ocrText !== undefined) {
-    return [{
-      type: 'text',
-      text: `<path>${value.path}</path>\n<type>ocr</type>\n<content>\n${value.ocrText}\n</content>`,
-    }]
-  }
-  if (value.image === undefined) return [{ type: 'text', text: `(${value.path} returned no image or OCR text)` }]
   return [
     { type: 'text', text: formatImageReadOutput(value.path, value.image) },
     { type: 'image', attachment: imageRefFromValue(value.image) },
   ]
+}
+
+/** Facts about one image read that a save-failure report names. */
+interface SaveFailureFacts {
+  displayPath: string
+  /** Lower-cased path extension; empty for an extension-less path. */
+  extension: string
+  mediaType: ImageMediaType
+  /** Whether `mediaType` came from the file signature instead of the extension. */
+  sniffed: boolean
+}
+
+/**
+ * Add the read path and the next step to one `saveImage` rejection. The attachment store
+ * classifies its own failures, so an `AttachmentError` keeps its `name` and `code` and only
+ * gains a message naming the file and remedy, with the original as `cause`; a code without
+ * a remedy, and any value that is not an `AttachmentError`, passes through unchanged.
+ * @param error - the value `saveImage` rejected with.
+ * @param attachments - the store whose limits the message names.
+ * @param facts - the path and media-type facts the message names.
+ * @returns the error to throw from the tool body.
+ */
+function saveFailure(error: unknown, attachments: AttachmentStore, facts: SaveFailureFacts): unknown {
+  if (!(error instanceof AttachmentError)) return error
+  const detail = saveFailureDetail(error, attachments, facts)
+  return detail === undefined
+    ? error
+    : new AttachmentError(`cannot read "${facts.displayPath}": ${detail}`, error.code, { cause: error })
+}
+
+/** The model-facing remedy for one attachment rejection, or undefined when the store message stands. */
+function saveFailureDetail(error: AttachmentError, attachments: AttachmentStore, facts: SaveFailureFacts): string | undefined {
+  const { extension, mediaType, sniffed } = facts
+  // Size refusals stay recoverable tool errors: an oversized image must never
+  // enter durable history, where it would ride every later model request past
+  // provider-side dimension rejections.
+  switch (error.code) {
+    case 'IMAGE_DIMENSION_TOO_LARGE':
+      return `at least one image side exceeds the ${attachments.imageLimits.maxImageDimension}px limit; downscale the image and read the smaller copy`
+    case 'IMAGE_TOO_MANY_PIXELS':
+      return `the image exceeds the ${attachments.imageLimits.maxImagePixels}-pixel decoded-size limit; downscale the image and read the smaller copy`
+    case 'IMAGE_TOO_LARGE':
+    case 'IMAGES_TOO_LARGE':
+      return 'the image cannot be stored within the deployment\'s byte limits; downscale the image and read the smaller copy'
+    case 'UNSUPPORTED_IMAGE_TYPE':
+      return `${mediaType} images are not accepted by this deployment`
+    case 'INVALID_IMAGE':
+      return 'the bytes do not decode as a supported PNG/JPEG/WebP/GIF image; the file may be truncated or corrupt'
+    case 'IMAGE_TYPE_MISMATCH':
+      return sniffed
+        ? `the file signature claims ${mediaType}, but the bytes decode as a different image format; the file may be corrupt`
+        : `the ${extension} extension declares ${mediaType}, but the bytes use a different image format; rename the file to match its actual format if it is PNG/JPEG/WebP/GIF, or convert it to one of those formats`
+    case 'ATTACHMENT_WRITE_FAILED':
+      return /16-bit PNG/iu.test(error.message)
+        ? 'the 16-bit PNG could not be converted to the normalized 8-bit sRGB form; convert it to an 8-bit PNG/JPEG/WebP and retry'
+        : undefined
+    case 'TOO_MANY_IMAGES':
+    case 'INVALID_IMAGE_BASE64':
+    case 'INVALID_FILE_BASE64':
+    case 'INVALID_ATTACHMENT_REF':
+    case 'ATTACHMENT_CORRUPT':
+    case 'ATTACHMENT_NOT_FOUND':
+    case 'ATTACHMENT_READ_FAILED':
+    case 'IMAGE_REQUEST_TOO_LARGE':
+    case 'ATTACHMENT_PROJECTION_UNSUPPORTED':
+    case 'ATTACHMENT_FILES_UNSUPPORTED':
+      return undefined
+    /* v8 ignore next -- Closed AttachmentErrorCode union; assertNever checks exhaustiveness at compile time. */
+    default:
+      return assertNever(error.code)
+  }
 }
 
 /**
@@ -219,16 +283,16 @@ function imageReadContent(value: ImageReadValue): ContentBlock[] {
  * owns the attachments gate: `src/index.ts` calls this inside
  * `ctx.inject(['attachments'], …)` so the tool exists only while a durable
  * store is mounted. Execution still re-checks `ctx.get('attachments')` for
- * direct callers and selects image or OCR output from the calling route's declared input.
- * @param ctx - the registration scope; execution uses its `fs` service plus
- *   the optional `attachments`/`llm` services.
+ * direct callers and gates on the calling route's declared image input.
+ * @param ctx - the registration scope; execution uses the optional
+ *   `attachments`/`llm` services.
+ * @param selection - the plugin's selection of each call's files.
  */
-export function applyReadImageTool(ctx: Context): void {
+export function applyReadImageTool(ctx: Context, selection: CallFileSelection): void {
   ctx.tools.register(defineTool({
     name: 'read_image',
-    description: 'Read a PNG/JPEG/WebP/GIF file and return the image itself, or run the bundled OCR bridge for a text-only model. '
-      + 'Large images are downscaled automatically; do not install image libraries or create thumbnails to inspect an image. '
-      + 'Vision models receive the image; text-only models receive OCR text.',
+    description: 'Read a PNG/JPEG/WebP/GIF file and return the image itself. '
+      + 'Large images are downscaled automatically; do not install image libraries or create thumbnails to inspect an image.',
     parameters: {
       file_path: { type: 'string', required: true, description: 'Path to the image file, resolved by the filesystem backend.' },
     },
@@ -237,9 +301,8 @@ export function applyReadImageTool(ctx: Context): void {
         type: 'object',
         additionalProperties: false,
         properties: {
-          path: { type: 'string', required: true },
+          path: { type: 'string', required: true, description: 'Canonical absolute path in the filesystem execution world.' },
           image: IMAGE_VALUE_SCHEMA,
-          ocrText: { type: 'string' },
         },
       },
       render: (_args, value) => imageReadContent(value),
@@ -256,8 +319,9 @@ export function applyReadImageTool(ctx: Context): void {
     // Content-addressed attachment writes are idempotent, so concurrent reads
     // of the same file cannot conflict.
     isConcurrencySafe: () => true,
+    environment: 'bound',
     async execute(args, exec) {
-      if (args.file_path.trim().length === 0) throw new Error('file_path must be a non-empty string')
+      if (args.file_path.trim().length === 0) throw new ToolArgsError(['file_path must be a non-empty string'])
 
       // Every pre-read gate runs before any filesystem I/O so a refusal never
       // leaks partial reads or attachment writes. An extension-less path
@@ -266,91 +330,46 @@ export function applyReadImageTool(ctx: Context): void {
       const extension = extname(args.file_path).toLowerCase()
       const declared = imageMediaTypeForPath(args.file_path)
       if (declared === undefined && extension !== '') {
-        throw new Error(`cannot read "${args.file_path}": the ${extension} extension does not declare a supported image format; read_image accepts PNG/JPEG/WebP/GIF files, including extension-less files in those formats`)
+        throw new ImageInputError(
+          `cannot read "${args.file_path}": the ${extension} extension does not declare a supported image format; read_image accepts PNG/JPEG/WebP/GIF files, including extension-less files in those formats`,
+          'IMAGE_UNSUPPORTED_FORMAT',
+        )
       }
       const attachments = ctx.get('attachments')
       if (attachments === undefined) {
-        throw new Error(`cannot read "${args.file_path}" as an image: no attachment service is mounted`)
+        throw new ToolContextUnavailableError(`cannot read "${args.file_path}" as an image: no attachment service is mounted`)
       }
       if (declared !== undefined) assertDeploymentAccepts(attachments, declared, args.file_path)
-      const route = await resolveImageRoute(ctx, exec, args.file_path)
+      await assertImageCapableRoute(ctx, exec, args.file_path)
 
-      const { target, info } = await resolveRegularReadTarget(ctx, exec, args.file_path)
+      const files = await selection.files(exec)
+      const { target, info } = await resolveRegularReadTarget(ctx, files, exec, args.file_path)
 
       // The tool result is one message carrying one image, so the per-message
       // aggregate bound applies beside the per-image bound.
       const byteCap = Math.min(attachments.imageLimits.maxImageBytes, attachments.imageLimits.maxMessageImageBytes)
-      const data = await ctx.fs.readBytes(target, exec.signal, byteCap)
+      const data = await files.fs.readBytes(target, exec.signal, byteCap)
       const mediaType = declared ?? sniffImageMediaType(data)
       if (mediaType === undefined) {
-        throw new Error(`cannot read "${target.displayPath}": the file content is not a supported image format; read_image accepts PNG/JPEG/WebP/GIF`)
+        throw new ImageInputError(
+          `cannot read "${target.displayPath}": the file content is not a supported image format; read_image accepts PNG/JPEG/WebP/GIF`,
+          'IMAGE_UNSUPPORTED_FORMAT',
+        )
       }
       if (declared === undefined) assertDeploymentAccepts(attachments, mediaType, target.displayPath)
-      if (!route.vision) {
-        // Validate dimensions/decoding through the deployment's authoritative
-        // image admission path, but do not persist an image the text-only
-        // route cannot consume. OCR receives the already-resolved target path,
-        // never a model-provided path or shell command.
-        await attachments.validateImage({ data, mediaType, name: basename(target.displayPath) })
-        const ocrText = await extractTextFromImage(ctx.fs.processPath(target), { signal: exec.signal })
-        ctx.emit('fs/observed', target, { kind: 'present', version: info.version }, exec)
-        return { path: target.displayPath, ocrText }
-      }
       // Persist before returning: the image block must reference a durably
       // committed object by the time the tool/result event is appended.
       let ref: ImageAttachmentRef
       try {
         ref = await attachments.saveImage({ data, mediaType, name: basename(target.displayPath) })
       } catch (error: unknown) {
-        if (!(error instanceof AttachmentError)) throw error
-        // Dimension refusals stay recoverable tool errors: an oversized image
-        // must never enter durable history, where it would ride every later
-        // model request past provider-side dimension rejections.
-        if (error.code === 'IMAGE_DIMENSION_TOO_LARGE') {
-          throw new Error(
-            `cannot read "${target.displayPath}": at least one image side exceeds the ${attachments.imageLimits.maxImageDimension}px limit; downscale the image and read the smaller copy`,
-            { cause: error },
-          )
-        }
-        if (error.code === 'IMAGE_TOO_MANY_PIXELS') {
-          throw new Error(
-            `cannot read "${target.displayPath}": the image exceeds the ${attachments.imageLimits.maxImagePixels}-pixel decoded-size limit; downscale the image and read the smaller copy`,
-            { cause: error },
-          )
-        }
-        if (error.code === 'IMAGE_TOO_LARGE') {
-          throw new Error(
-            `cannot read "${target.displayPath}": the image cannot be stored within the deployment's byte limits; downscale the image and read the smaller copy`,
-            { cause: error },
-          )
-        }
-        if (error.code === 'ATTACHMENT_WRITE_FAILED' && /16-bit PNG/iu.test(error.message)) {
-          throw new Error(
-            `cannot read "${target.displayPath}": the 16-bit PNG could not be converted to the normalized 8-bit sRGB form; convert it to an 8-bit PNG/JPEG/WebP and retry`,
-            { cause: error },
-          )
-        }
-        if (error.code === 'INVALID_IMAGE' && declared === undefined) {
-          throw new Error(
-            `cannot read "${target.displayPath}": the bytes do not decode as a supported PNG/JPEG/WebP/GIF image; the file may be truncated or corrupt`,
-            { cause: error },
-          )
-        }
-        if (error.code !== 'IMAGE_TYPE_MISMATCH') throw error
-        if (declared === undefined) {
-          throw new Error(
-            `cannot read "${target.displayPath}": the file signature claims ${mediaType}, but the bytes decode as a different image format; the file may be corrupt`,
-            { cause: error },
-          )
-        }
-        throw new Error(
-          `cannot read "${target.displayPath}": the ${extension} extension declares ${mediaType}, but the bytes use a different image format; rename the file to match its actual format if it is PNG/JPEG/WebP/GIF, or convert it to one of those formats`,
-          { cause: error },
-        )
+        throw saveFailure(error, attachments, {
+          displayPath: target.displayPath, extension, mediaType, sniffed: declared === undefined,
+        })
       }
       ctx.emit('fs/observed', target, { kind: 'present', version: info.version }, exec)
       const value: ImageReadValue = {
-        path: target.displayPath,
+        path: files.fs.processPath(target),
         image: {
           attachmentId: ref.attachmentId,
           mediaType: ref.mediaType,

@@ -12,9 +12,58 @@ export interface DirectoryPickerInternals {
   run?: DirectoryPickerRunner
   /** Replaces the in-process Win32 dialog (`pickWin32Directory`) for deterministic tests. */
   pickWin32Dialog?: (signal: AbortSignal) => Promise<string | null>
-  /** Dialog bridge env snapshot; defaults to `process.env`. */
-  env?: Partial<Record<'FREECODE_DIALOG_BRIDGE_ENDPOINT' | 'FREECODE_DIALOG_BRIDGE_TOKEN', string>>
 }
+
+/** The prompt every native chooser shows. */
+const DIALOG_TITLE = 'Select Workspace Directory'
+
+/**
+ * macOS panel source, run by the system JXA host (`osascript -l JavaScript`).
+ *
+ * A native panel resolves ⌘C/⌘V/⌘A/⌘X as main-menu key equivalents rather than
+ * as focused-field behavior, so the script installs that menu before opening
+ * `NSOpenPanel`; AppleScript's `choose folder` runs in a helper that has no
+ * menu, which leaves every text field of its panel (Go to Folder, Search,
+ * Tags) un-pastable. Menu items stay untargeted, so AppKit enables them
+ * against the responder chain that owns the panel's field editor. The prompt
+ * arrives as argv, never as executable source, and a cancel prints an empty
+ * line instead of failing. A cancelled panel still reports its highlighted or
+ * current directory in `URLs`, so only an OK response reads the selection.
+ * Activation is queued for the modal event loop; requesting it before that
+ * loop starts can leave the panel inactive.
+ */
+const MAC_PANEL = `
+ObjC.import('AppKit');
+function run(argv) {
+  var app = $.NSApplication.sharedApplication;
+  app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+  var mainMenu = $.NSMenu.alloc.init;
+  mainMenu.addItem($.NSMenuItem.alloc.init);
+  var editMenu = $.NSMenu.alloc.initWithTitle('Edit');
+  var editItem = $.NSMenuItem.alloc.init;
+  editItem.submenu = editMenu;
+  mainMenu.addItem(editItem);
+  editMenu.addItemWithTitleActionKeyEquivalent('Undo', 'undo:', 'z');
+  editMenu.addItemWithTitleActionKeyEquivalent('Redo', 'redo:', 'Z');
+  editMenu.addItemWithTitleActionKeyEquivalent('Cut', 'cut:', 'x');
+  editMenu.addItemWithTitleActionKeyEquivalent('Copy', 'copy:', 'c');
+  editMenu.addItemWithTitleActionKeyEquivalent('Paste', 'paste:', 'v');
+  editMenu.addItemWithTitleActionKeyEquivalent('Select All', 'selectAll:', 'a');
+  app.mainMenu = mainMenu;
+  var panel = $.NSOpenPanel.openPanel;
+  panel.canChooseFiles = false;
+  panel.canChooseDirectories = true;
+  panel.canCreateDirectories = true;
+  panel.allowsMultipleSelection = false;
+  panel.message = argv[0];
+  $.NSOperationQueue.mainQueue.addOperationWithBlock(function() {
+    app.activateIgnoringOtherApps(true);
+  });
+  if (panel.runModal !== $.NSModalResponseOK) return '';
+  var urls = panel.URLs;
+  if (urls.count < 1) return '';
+  return ObjC.unwrap(urls.objectAtIndex(0).path);
+}`
 
 function outputPath(stdout: string): string | null {
   const path = stdout.replace(/[\r\n]+$/, '')
@@ -27,43 +76,12 @@ function errorCode(error: unknown): string | number | undefined {
   return typeof code === 'string' || typeof code === 'number' ? code : undefined
 }
 
-function errorStderr(error: unknown): string {
-  if (typeof error !== 'object' || error === null || !('stderr' in error)) return ''
-  const stderr = (error as { stderr?: unknown }).stderr
-  return typeof stderr === 'string' ? stderr : ''
-}
-
 function isMissingCommand(error: unknown): boolean {
   return errorCode(error) === 'ENOENT'
 }
 
 function rethrowIfAborted(signal: AbortSignal, error: unknown): void {
   if (signal.aborted) throw error
-}
-
-/**
- * Pick a directory via the Electron shell's dialog bridge. The bridge is a
- * loopback HTTP endpoint the Electron main process exposes when the Harness
- * runs as its child; it delegates to `dialog.showOpenDialog` — the same
- * native Win32 IFileOpenDialog the koffi worker would open, but routed
- * through the Electron process whose binary can load the COM surface.
- */
-async function pickViaBridge(
-  endpoint: string, token: string, signal: AbortSignal,
-): Promise<string | null> {
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'x-freecode-dialog-token': token, 'content-type': 'application/json' },
-    body: '{}',
-    signal,
-  })
-  if (!response.ok) {
-    const text = await response.text().catch(() => '')
-    throw new Error(`dialog bridge returned ${response.status}: ${text}`)
-  }
-  const data = await response.json() as { path?: string | null; error?: string }
-  if (data.error) throw new Error(`dialog bridge: ${data.error}`)
-  return data.path ?? null
 }
 
 /**
@@ -80,28 +98,11 @@ export async function pickNativeDirectory(
   const run = internals.run ?? runNativeCommand
 
   if (platform === 'darwin') {
-    try {
-      const result = await run('osascript', [
-        '-e', 'set selectedFolder to choose folder with prompt "Select Workspace Directory"',
-        '-e', 'POSIX path of selectedFolder',
-      ], signal, 'hidden')
-      return outputPath(result.stdout)
-    } catch (error: unknown) {
-      if (!signal.aborted && errorCode(error) === 1
-        && /(?:User canceled|-128)/i.test(errorStderr(error))) return null
-      throw error
-    }
+    const result = await run('osascript', ['-l', 'JavaScript', '-e', MAC_PANEL, DIALOG_TITLE], signal, 'hidden')
+    return outputPath(result.stdout)
   }
 
   if (platform === 'win32') {
-    const env = internals.env ?? process.env
-    const bridgeEndpoint = env.FREECODE_DIALOG_BRIDGE_ENDPOINT
-    const bridgeToken = env.FREECODE_DIALOG_BRIDGE_TOKEN
-    if (bridgeEndpoint && bridgeToken) {
-      return await pickViaBridge(bridgeEndpoint, bridgeToken, signal)
-    }
-    // The koffi-backed IFileOpenDialog child process remains the native-host
-    // fallback for CLI/server consumers that do not have an Electron bridge.
     // The koffi-backed IFileOpenDialog child process — the modern picker with
     // per-monitor-v2 DPI and abort support. koffi is a packaged dependency
     // whose availability the install guarantees, so there is no fallback
@@ -114,7 +115,7 @@ export async function pickNativeDirectory(
   if (platform === 'linux') {
     try {
       const result = await run('zenity', [
-        '--file-selection', '--directory', '--title=Select Workspace Directory',
+        '--file-selection', '--directory', `--title=${DIALOG_TITLE}`,
       ], signal, 'hidden')
       return outputPath(result.stdout)
     } catch (error: unknown) {
@@ -125,7 +126,7 @@ export async function pickNativeDirectory(
 
     try {
       const result = await run('kdialog', [
-        '--getexistingdirectory', '.', '--title', 'Select Workspace Directory',
+        '--getexistingdirectory', '.', '--title', DIALOG_TITLE,
       ], signal, 'hidden')
       return outputPath(result.stdout)
     } catch (error: unknown) {

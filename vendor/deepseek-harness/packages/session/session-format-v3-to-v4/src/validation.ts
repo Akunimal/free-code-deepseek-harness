@@ -2,9 +2,9 @@
 
 import { isAbsolute } from 'node:path'
 import { SessionFormatError, SessionFormatUnsupportedMigrationError, isSessionFormatJsonObject, sessionFormatCount } from '@deepseek-ai/dsh-session-format'
-import type { SessionFormatArtifact, SessionFormatEvent } from '@deepseek-ai/dsh-session-format'
+import type { SessionFormatArtifact, SessionFormatEvent, SessionFormatJsonObject, SessionFormatJsonValue } from '@deepseek-ai/dsh-session-format'
 import { assertV4DeveloperData } from './developer.ts'
-import { findV4LifecycleRelationshipFailure, type V4LifecycleRelationshipFailure } from './relationships.ts'
+import { assertV4LifecycleRelationships } from './relationships.ts'
 import { assertV4MessageSources } from './message-sources.ts'
 import { catalogFact } from './facts.ts'
 import { assertV4RetiredSyntax } from './retired-syntax.ts'
@@ -36,8 +36,8 @@ export function assertReleasedV4Header(header: unknown): void {
       throw new SessionFormatError(`format v4 header ${key} must be a string`)
     }
   }
-  if (header.origin !== undefined && header.origin !== 'subagent') {
-    throw new SessionFormatError('format v4 header origin must be "subagent"')
+  if (header.origin !== undefined && header.origin !== 'subagent' && header.origin !== 'side') {
+    throw new SessionFormatError('format v4 header origin must be "subagent" or "side"')
   }
 }
 
@@ -107,56 +107,51 @@ export function validateDeliveryAccepted(event: SessionFormatEvent, currentVersi
  * @param artifact - decoded artifact with its final inherited cut.
  * @param knownEventTypes - installed event types whose payloads this reader interprets.
  */
-export interface ReleasedV4RelationshipFailure {
-  /** Dense logical event index whose released V4 relationship first fails. */
-  readonly eventIndex: number
-  /** Original released-format diagnostic. */
-  readonly error: Error
-  /** Only cross-event lifecycle failures may be recovered as a suffix. */
-  readonly recoveryEligible: boolean
-}
-
-/** Locate the earliest V4 relationship failure while retaining whole-artifact lifecycle context. */
-export function findReleasedV4RelationshipFailure(
-  artifact: SessionFormatArtifact,
-  knownEventTypes: ReadonlySet<string>,
-): ReleasedV4RelationshipFailure | undefined {
+export function assertReleasedV4Relationships(artifact: SessionFormatArtifact, knownEventTypes: ReadonlySet<string>): void {
   const ids = new Set<string>()
-  let eventFailure: ReleasedV4RelationshipFailure | undefined
-  for (const [eventIndex, event] of artifact.events.entries()) {
+  const names = new Set<string>()
+  for (const event of artifact.events) {
     if (!knownEventTypes.has(event.type)) continue
-    try {
-      assertV4DeveloperData(event)
-      assertV4MessageSources(event)
-      const deliveryId = validateDeliveryAccepted(event, 4)
-      if (deliveryId !== undefined
-        && !(artifact.header.parentSession !== undefined && event.seq < artifact.inheritedEventCount)
-        && deliveryId !== artifact.header.id) {
-        throw new SessionFormatError('current-generation delivery marker names the wrong Session')
-      }
-      if (event.type === 'subagent/catalog' && event.seq >= artifact.inheritedEventCount) {
-        const fact = catalogFact(event.data)
-        const id = fact['childId'] as string
-        if (ids.has(id)) throw new SessionFormatError(`duplicate catalog child ${id}`)
-        ids.add(id)
-      }
-    } catch (error: unknown) {
-      eventFailure = {
-        eventIndex,
-        error: error instanceof Error ? error : new SessionFormatError(String(error)),
-        recoveryEligible: false,
-      }
-      break
+    assertV4DeveloperData(event)
+    assertV4MessageSources(event)
+    const deliveryId = validateDeliveryAccepted(event, 4)
+    if (deliveryId !== undefined
+      && event.seq >= artifact.inheritedEventCount
+      && deliveryId !== artifact.header.id) {
+      throw new SessionFormatError('current-generation delivery marker names the wrong Session')
+    }
+    if (event.type === 'subagent/catalog' && event.seq >= artifact.inheritedEventCount) {
+      const fact = nativeCatalogFact(event.data)
+      const id = fact['childId'] as string
+      if (ids.has(id)) throw new SessionFormatError(`duplicate catalog child ${id}`)
+      ids.add(id)
+      // Sibling names are unique by construction, so a log that repeats one makes name lookup ambiguous.
+      if (fact['name'] === undefined) continue
+      const name = fact['name'] as string
+      if (names.has(name)) throw new SessionFormatError(`duplicate catalog child name ${name}`)
+      names.add(name)
     }
   }
-  const lifecycleFailure: V4LifecycleRelationshipFailure | undefined = findV4LifecycleRelationshipFailure(artifact, knownEventTypes)
-  if (eventFailure === undefined) return lifecycleFailure
-  if (lifecycleFailure === undefined || eventFailure.eventIndex <= lifecycleFailure.eventIndex) return eventFailure
-  return lifecycleFailure
+  assertV4LifecycleRelationships(artifact, knownEventTypes)
 }
 
-/** Validate native V4 developer fields, messages, lifecycle, and delivery ownership. */
-export function assertReleasedV4Relationships(artifact: SessionFormatArtifact, knownEventTypes: ReadonlySet<string>): void {
-  const failure = findReleasedV4RelationshipFailure(artifact, knownEventTypes)
-  if (failure !== undefined) throw failure.error
+/**
+ * Validate an own native V4 catalog payload: a historical version or version 3,
+ * which adds the child's name and is written only by native V4 creation.
+ * @param value - native `subagent/catalog` payload.
+ * @returns validated catalog payload.
+ */
+function nativeCatalogFact(value: SessionFormatJsonValue): SessionFormatJsonObject {
+  if (!isSessionFormatJsonObject(value) || value['version'] !== 3) return catalogFact(value)
+  if (typeof value['childId'] !== 'string'
+    || (value['mode'] !== 'continuable' && value['mode'] !== 'external')
+    || typeof value['name'] !== 'string'
+    || !/^[a-z][a-z0-9-]{0,31}$/u.test(value['name'])
+    || value['name'] === 'lead'
+    || (value['mode'] === 'continuable' && typeof value['label'] !== 'string')
+    || (value['label'] !== undefined && typeof value['label'] !== 'string')) {
+    throw new SessionFormatError('subagent/catalog requires a supported versioned catalog fact')
+  }
+  sessionFormatCount(value['childCreatedAt'], 'catalog child creation time')
+  return value
 }

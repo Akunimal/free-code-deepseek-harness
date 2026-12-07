@@ -16,8 +16,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Plugin } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
-import { assertSupportedJsonSchema, defineTool } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { assertSupportedJsonSchema, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
+import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
@@ -540,16 +541,77 @@ function assertRenderedContent(value: JsonValue): ContentBlock[] {
 }
 
 /**
+ * Every {@link PluginToolError} code:
+ * - `PLUGIN_TOOL_FAILED`: a dynamic tool's `execute` threw or rejected with a value other than a
+ *   `HarnessError`; `message` keeps the thrown message and any string `code` it carried, and `cause`
+ *   is the thrown value.
+ * - `PLUGIN_TOOL_INVALID_RESULT`: `execute` resolved with a value that is not lossless JSON data.
+ */
+export const PLUGIN_TOOL_ERROR_CODES = ['PLUGIN_TOOL_FAILED', 'PLUGIN_TOOL_INVALID_RESULT'] as const
+
+/** One {@link PluginToolError} code. */
+export type PluginToolErrorCode = typeof PLUGIN_TOOL_ERROR_CODES[number]
+
+/** Failure of a tool a dynamic plugin defined; `code` is one of {@link PLUGIN_TOOL_ERROR_CODES}. */
+export class PluginToolError extends HarnessError {
+  override readonly code: PluginToolErrorCode
+
+  constructor(message: string, code: PluginToolErrorCode, options?: ErrorOptions) {
+    super(message, code, options)
+    this.name = 'PluginToolError'
+    this.code = code
+  }
+}
+
+/**
+ * Whether a value thrown by sandbox `execute` code is a `HarnessError` or the
+ * caller's cancellation. A Proxy whose traps throw is neither.
+ */
+function keepsIdentity(error: unknown, signal: AbortSignal): boolean {
+  try {
+    return error instanceof HarnessError
+      || (signal.aborted && (error === signal.reason || (error instanceof Error && error.name === 'AbortError')))
+  } catch {
+    // A trapped prototype or `name` read identifies neither a coded failure nor a cancellation.
+    return false
+  }
+}
+
+/**
+ * Classify a value thrown by sandbox `execute` code. Sandbox errors come from
+ * another realm, so their fields are read structurally rather than through `instanceof`.
+ */
+function pluginToolFailure(error: unknown): PluginToolError {
+  const message = errorMessage(error)
+  let code: unknown
+  try {
+    code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
+  } catch (_codeReadTrapped) {
+    // A trapped `code` read carries no usable code; the message alone describes the failure.
+  }
+  return new PluginToolError(typeof code === 'string' ? `${message} (code ${code})` : message, 'PLUGIN_TOOL_FAILED', { cause: error })
+}
+
+/**
  * The `harness.defineTool` handed into the sandbox: the real DSL, with `parameters` normalized
  * into a fresh host-realm ParameterSchemaSpec (raw object wrappers unwrapped,
  * required arrays mapped, and explicit DSL object openness enforced) and the tool's `execute` return normalized into the host realm
- * via a JSON round-trip. Non-JSON or wrong-shape output fails that call instead of poisoning
- * the session log.
- * @param options - the standard `defineTool` options; `parameters` may be the ParameterSchemaSpec DSL or a JSON-Schema-style wrapper.
+ * via a JSON round-trip. Non-JSON or wrong-shape output fails that call with
+ * {@link PluginToolError} `PLUGIN_TOOL_INVALID_RESULT` instead of poisoning the session log, and a
+ * value thrown by `execute` fails it with `PLUGIN_TOOL_FAILED` unless it is a `HarnessError` or
+ * the caller's cancellation.
+ * @param options - the standard `defineTool` options without `guidance` or `environment`; `parameters` may be the
+ *   ParameterSchemaSpec DSL or a JSON-Schema-style wrapper.
  * @returns the marker-tagged definition `harness.registerTool` (and the guarded `ctx.tools.register`) accepts.
  */
 export function sandboxDefineTool(options: unknown): ToolDefinition {
   if (!isPlainRecord(options)) throw new Error('harness.defineTool options must be an object')
+  if (options.guidance !== undefined) {
+    throw new Error('harness.defineTool does not accept guidance; describe the tool in its description and parameter descriptions')
+  }
+  if (options.environment !== undefined) {
+    throw new Error('harness.defineTool does not accept environment; a runtime-written tool runs only on this host')
+  }
   const normalized = normalizeParameterSchemaSpec(options.parameters)
   if (!isPlainRecord(options.output)) {
     throw new Error('harness.defineTool output must declare { schema, render, presentationMeta? }')
@@ -579,8 +641,21 @@ export function sandboxDefineTool(options: unknown): ToolDefinition {
         },
       } : {},
     },
-    async execute(args: unknown, exec: unknown): Promise<JsonValue> {
-      return cloneJson(await rawExecute(args, exec), 'harness.defineTool execute result') as JsonValue
+    async execute(args: unknown, exec: ToolExecution): Promise<JsonValue> {
+      let result: unknown
+      try {
+        result = await rawExecute(args, exec)
+      } catch (error) {
+        // The cancellation and host services' coded failures keep their own identity.
+        if (keepsIdentity(error, exec.signal)) throw error
+        throw pluginToolFailure(error)
+      }
+      try {
+        return cloneJson(result, 'harness.defineTool execute result') as JsonValue
+      } catch (error) {
+        // Getters and Proxy traps on the returned value run during the clone and may throw any value.
+        throw new PluginToolError(errorMessage(error), 'PLUGIN_TOOL_INVALID_RESULT', { cause: error })
+      }
     },
   })
   const parameters = { ...tool.parameters, ...normalized.rootAnnotations }
@@ -641,7 +716,7 @@ const TIMER_VERBS = new Set(['timeout', 'interval', 'setTimeout', 'setInterval',
  * metadata (`schemas`, and `get` returning a schema view, never the live
  * `ToolDefinition`). Exposing the raw definition would hand package code the
  * tool's `execute` function, letting it call another tool directly and bypass
- * `ToolRuntime.execute` — identity protection, pre-policy, monotonic guards,
+ * `ToolsService.execute` — identity protection, pre-policy, monotonic guards,
  * around dispatch, post-policy, final observation, and result normalization. So `get` returns the same
  * name/description/parameters view as `schemas()`, and nothing invocable.
  */
@@ -649,8 +724,11 @@ function sandboxTools(ctx: Context): Record<string, unknown> {
   // Resolve reads and writes through the package's own scope.
   return {
     register: (tool: unknown): (() => void) => sandboxRegisterTool(ctx, tool),
-    schemas: () => ctx.tools.schemas(scopeOf(ctx)),
-    get: (name: string) => ctx.tools.schemas(scopeOf(ctx)).find(schema => schema.name === name),
+    schemas: () => ctx.tools.getAll(scopeOf(ctx)).map(tool => projectToolSchema(tool, true)),
+    get: (name: string) => {
+      const tool = ctx.tools.get(name, scopeOf(ctx))
+      return tool === undefined ? undefined : projectToolSchema(tool, true)
+    },
   }
 }
 

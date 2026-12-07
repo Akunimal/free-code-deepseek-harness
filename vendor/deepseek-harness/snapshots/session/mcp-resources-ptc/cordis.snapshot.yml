@@ -27,7 +27,13 @@
         reconnect:
           enabled: false
 
-- id: tools
-  name: '@deepseek-ai/dsh-tools'
+- id: tool-registry-native
+  disabled: true
+
+- id: tool-registry-ptc
+  disabled: false
+
+# Recorded programs are async function bodies, so replay keeps the per-call runtime.
+- id: ptc-runtime
   config:
-    mode: ptc
+    executionMode: per-call

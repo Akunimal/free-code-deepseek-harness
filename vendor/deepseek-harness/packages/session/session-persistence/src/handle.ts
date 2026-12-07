@@ -5,8 +5,6 @@
  */
 
 import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset, SessionSeedEventState } from '@deepseek-ai/dsh-session'
-import type { SessionHandleReadRecovery } from './recovery.ts'
-export type { SessionHandleReadRecovery } from './recovery.ts'
 
 /**
  * Log access granted by an open. `write` is read-write: the session's single
@@ -30,8 +28,6 @@ export interface SessionHandleReadResult {
   readonly eventState: SessionSeedEventState
   /** Event values in a caller-owned outer array. */
   readonly events: readonly SessionEvent[]
-  /** Present when read-only mode recovered a valid prefix; write opens are refused. */
-  readonly recovery?: SessionHandleReadRecovery
 }
 
 /** Options for {@link SessionHandle.append}. */

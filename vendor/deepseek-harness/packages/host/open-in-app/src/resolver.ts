@@ -20,7 +20,6 @@ import {
   canOpenNativePath, openNativePath, runNativeCommand, desktopEntryFields, desktopDataDirectories, type NativeCommandRunner,
 } from '@deepseek-ai/dsh-native-command'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
-import { requestGuiBridge } from './gui-bridge.ts'
 import {
   OPEN_IN_APP_CATALOG, PATH_TOKEN,
   type OpenInAppApp, type OpenInAppLaunch, type OpenInAppLocator, type OpenInAppPlatformSpec,
@@ -59,31 +58,31 @@ export type OpenInAppLaunchOutcome = 'launched' | 'missing' | 'failed'
 /**
  * Launch one application adapter detached from this process: the child gets a
  * credential-scrubbed environment (never the harness's `*KEY*`/`*SECRET*`
- * variables) plus the adapter's explicit environment entries, holds no stdio
- * pipe, and outlives dsh. Windows GUI processes remain visible unless the
- * adapter explicitly hides its own CLI process. Launch success is decoupled
- * from process exit — launchers such as kitty or the JetBrains IDEs stay in
- * the foreground for their whole window lifetime, so the watch window only
- * catches launchers that fail immediately: rejects on a spawn failure and on
- * a nonzero exit inside the window; a child still running when the window
- * closes is unrefed and counted launched, never killed.
+ * variables) without an inherited `ELECTRON_RUN_AS_NODE`, plus the adapter's
+ * explicit environment entries, holds no stdio pipe, and outlives dsh. Windows
+ * GUI processes remain visible unless the adapter explicitly hides its own CLI
+ * process. Launch success is decoupled from process exit — launchers such as
+ * kitty or the JetBrains IDEs stay in the foreground for their whole window
+ * lifetime, so the watch window only catches launchers that fail immediately:
+ * rejects on a spawn failure and on a nonzero exit inside the window; a child
+ * still running when the window closes is unrefed and counted launched, never
+ * killed.
  * @param command - executable path or PATH name.
  * @param args - argv (never a shell string).
  * @param options - watch-window length and adapter-specific process options.
  * @returns after the launch is counted successful; rejects on early failure.
  */
-export const launchDetachedApp: OpenInAppLauncher = (command, args, options) => {
-  if (process.platform === 'win32' && (process.env.FREECODE_GUI_LAUNCH_ENDPOINT || process.env.FREECODE_HEADLESS_DESKTOP === '1')) {
-    return requestGuiBridge('launch', { command, args,
-      ...(options.env?.ELECTRON_RUN_AS_NODE === '1' ? { electronCli: true } : {}),
-    }).then(() => {})
-  }
-  return new Promise((resolve, reject) => {
+export const launchDetachedApp: OpenInAppLauncher = (command, args, options) =>
+  new Promise((resolve, reject) => {
+    // Desktop runs the Host with ELECTRON_RUN_AS_NODE=1; inheriting it starts Electron apps such as VS Code in Node mode.
+    // Windows environment names are case-insensitive.
+    const base = Object.fromEntries(Object.entries(scrubbedParentEnv())
+      .filter(([name]) => name.toUpperCase() !== 'ELECTRON_RUN_AS_NODE'))
     const child = spawn(command, [...args], {
       detached: true,
       stdio: 'ignore',
-      windowsHide: options.windowsHide ?? true,
-      env: { ...scrubbedParentEnv(), ...options.env },
+      windowsHide: options.windowsHide,
+      env: { ...base, ...options.env },
     })
     let settled = false
     const settle = (outcome: () => void): void => {
@@ -100,7 +99,6 @@ export const launchDetachedApp: OpenInAppLauncher = (command, args, options) => 
       else settle(() => { reject(new Error(`launcher exited with code ${String(code)}, signal ${String(signalName)}`)) })
     })
   })
-}
 
 /** Injectable platform facts for deterministic tests. */
 export interface OpenInAppInternals {
@@ -416,7 +414,7 @@ export async function findDesktopEntry(
     const path = join(dataDir, 'applications', `${desktopId}.desktop`)
     try {
       return parseDesktopEntry(await readFile(path, 'utf8'))
-    } catch {
+    } catch (_entryUnreadable) {
       // Swallows ENOENT/EACCES: try the next data directory.
     }
   }
@@ -693,10 +691,7 @@ function isMissingExecutable(error: unknown): boolean {
 function runShellOpen(
   path: string, watchMs: number, internals: ResolvedInternals,
 ): Promise<OpenInAppLaunchOutcome> {
-  const opening = internals.platform === 'win32'
-    && (internals.env.FREECODE_GUI_OPEN_DIRECTORY_ENDPOINT || internals.env.FREECODE_HEADLESS_DESKTOP === '1')
-    ? requestGuiBridge('directory', { path }, internals.env).then(() => {})
-    : openNativePath(path, new AbortController().signal, {
+  const opening = openNativePath(path, new AbortController().signal, {
     platform: internals.platform, run: internals.run, env: internals.env,
   })
   return new Promise((resolve) => {

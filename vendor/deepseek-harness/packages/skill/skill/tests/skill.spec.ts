@@ -229,6 +229,7 @@ describe('SkillRegistry registry', () => {
         get: () => Promise.resolve(undefined),
       })
       await expect(badList.skills.list()).rejects.toThrow('list() must return an array or { candidates, complete } observation')
+      await expect(badList.skills.list()).rejects.toThrow(expect.objectContaining({ name: 'SkillError', code: 'SKILL_INVALID_DEFINITION' }))
     }
 
     const cases: { patch: Partial<SkillCandidate>; expected: string }[] = [
@@ -262,6 +263,7 @@ describe('SkillRegistry registry', () => {
       })
 
       await expect(ctx.skills.list()).rejects.toThrow(expected)
+      await expect(ctx.skills.list()).rejects.toThrow(expect.objectContaining({ name: 'SkillError', code: 'SKILL_INVALID_DEFINITION' }))
     }
   })
 
@@ -386,9 +388,7 @@ describe('SkillRegistry registry', () => {
     })
     const outcome = pending.then(
       () => 'resolved',
-      (error: unknown) => error instanceof Error && error.message === '[unrenderable thrown value]'
-        ? 'aborted'
-        : 'other-error',
+      (error: unknown) => error instanceof Error ? 'aborted' : 'other-error',
     )
     await started
     controller.abort(hostileReason)
@@ -556,6 +556,7 @@ describe('SkillRegistry registry', () => {
       })
 
       await expect(ctx.skills.get(skillName)).rejects.toThrow(expected)
+      await expect(ctx.skills.get(skillName)).rejects.toThrow(expect.objectContaining({ name: 'SkillError', code: 'SKILL_INVALID_DEFINITION' }))
     }
   })
 
@@ -678,6 +679,28 @@ describe('SkillRegistry registry', () => {
     expect(flakyCalls).toBe(3)
   })
 
+  it('discovers a lookup in a non-local environment again on every read, keeping the host lookup cached', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const lookups: SkillLookupOptions[] = []
+    registerProvider(ctx, {
+      name: 'counting',
+      async list(options) {
+        lookups.push(options)
+        return [{ ...memorySkill('counted-skill', 'Counted', 10), provider: 'counting' }]
+      },
+      async get() {
+        return undefined
+      },
+    })
+    const remote = { cwd: '/srv/app', environment: 'build' }
+    expect(await ctx.skills.snapshot(remote)).toMatchObject({ complete: true, skills: [{ name: 'counted-skill' }] })
+    await ctx.skills.list(remote)
+    await ctx.skills.list({ cwd: '/srv/app' })
+    await ctx.skills.list({ cwd: '/srv/app' })
+    expect(lookups.map(options => options.environment)).toEqual(['build', 'build', undefined])
+  })
+
   it('keeps candidates from incomplete provider observations loadable without caching them', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)
@@ -781,8 +804,8 @@ describe('SkillRegistry registry', () => {
     await Promise.resolve()
     expect(observed).toBe(1)
     expect(warnings).toEqual([
-      'skills/change listener threw: Error: observer threw',
-      'skills/change listener rejected: Error: observer rejected',
+      'skills/change listener threw: observer threw',
+      'skills/change listener rejected: observer rejected',
     ])
 
     disposeThrowing()
@@ -947,7 +970,7 @@ describe('SkillRegistry registry', () => {
 
     await expect(ctx.skills.list()).resolves.toEqual([])
     expect(warnings).toEqual([
-      'skill provider "hostile-failure" skipped: [unrenderable thrown value]',
+      'skill provider "hostile-failure" skipped: {}',
     ])
   })
 

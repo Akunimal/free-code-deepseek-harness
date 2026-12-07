@@ -7,14 +7,17 @@
  * executable exists (a CI accommodation for hosts without PowerShell).
  */
 
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { runLoaderSmoke } from '@deepseek-ai/dsh-loader-smoke'
-import { isPwshAvailable } from '../../../../scripts/pwsh-probe.ts'
+import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
 
-const hasPwsh = isPwshAvailable()
+// The probe follows the executor's own resolution (Program Files installs on
+// Windows are found even when bare `pwsh` is not on PATH).
+const hasPwsh = spawnSync(resolvePwshPath(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '$true'], { encoding: 'utf8' }).status === 0
 
 const driver = fileURLToPath(new URL(
   './fixtures/loader/driver.ts',
@@ -30,7 +33,11 @@ interface PwshLoaderReport {
   schemaHasRunInBackground: boolean
   promptHasMarkerSection: boolean
   foregroundText: string
+  foregroundCwd: string
+  foregroundMeta: { cwd: string }
   backgroundText: string
+  backgroundCwd: string
+  backgroundMeta: { cwd: string }
 }
 
 describe.skipIf(!hasPwsh)('tool-pwsh through a real Loader composition', () => {
@@ -51,6 +58,11 @@ describe.skipIf(!hasPwsh)('tool-pwsh through a real Loader composition', () => {
       processTimeoutMs,
       inspect: async (cwd) => {
         report = JSON.parse(await readFile(join(cwd, 'pwsh-loader-report.json'), 'utf8')) as PwshLoaderReport
+        const expectedCwd = await realpath(cwd)
+        expect(await realpath(report.foregroundCwd)).toBe(expectedCwd)
+        expect(report.foregroundMeta).toEqual({ cwd: report.foregroundCwd })
+        expect(await realpath(report.backgroundCwd)).toBe(expectedCwd)
+        expect(report.backgroundMeta).toEqual({ cwd: report.backgroundCwd })
       },
     })
     expect(stderr).not.toContain('UNHANDLED')

@@ -26,8 +26,10 @@ import type {
   SessionHeader,
   SessionId,
 } from '@deepseek-ai/dsh-session'
+import type { ReadonlySessionData } from '@deepseek-ai/dsh-session-data'
 import type {
   ProjectionCheckpoint,
+  ProjectionKeySelection,
   ProjectionSnapshot,
   SessionProjectionMap,
 } from '@deepseek-ai/dsh-session-projection'
@@ -160,7 +162,7 @@ export class SessionProjectionCache extends Service {
    */
   cachedSnapshot(
     meta: SessionHeader,
-    keys?: readonly Extract<keyof SessionProjectionMap, string>[],
+    keys?: ProjectionKeySelection,
   ): ProjectionSnapshot | undefined {
     const expected = lifecycleIdentityOf(meta)
     const record = this.requireTable().get(meta.id)
@@ -199,7 +201,7 @@ export class SessionProjectionCache extends Service {
    */
   private viewRecord(
     record: CheckpointRecord,
-    keys?: readonly Extract<keyof SessionProjectionMap, string>[],
+    keys?: ProjectionKeySelection,
   ): ProjectionSnapshot | undefined {
     const values = this.ctx.sessionProjections.viewCheckpoint(record.rows, keys)
     let asOfSeq: ProjectionSnapshot['asOfSeq'] | undefined
@@ -211,20 +213,20 @@ export class SessionProjectionCache extends Service {
   }
 
   /**
-   * Hydrate projection cells for an already-prepared Session without another
-   * persistence read. The cache seeds matching rows; the supplied exact log
+   * Hydrate projection cells for an already-prepared Session or opened session
+   * data without another persistence read. The cache seeds matching rows; the supplied exact log
    * advances every unit to the observation cut. No checkpoint is written
    * because the logical observation may contain recovery events not yet durable.
-   * @param session - exact unpublished Session retained by persistence.
+   * @param session - exact unpublished Session or read-only session data retained by the observation.
    * @param events - exact logical event prefix represented by the observation.
    * @returns all projection values at the event cut.
    */
   hydratePrepared(
-    session: Session,
+    session: Session | ReadonlySessionData,
     events: readonly SessionEvent[],
   ): ProjectionSnapshot {
     const record = this.recordFor(
-      session.id,
+      session.header.id,
       identityOf(session.header, session.inheritedEventCount),
     )
     if (record === undefined) {

@@ -15,12 +15,15 @@
     "src/default-directory.ts"
   ],
   "references": [
+    { "path": "../../util/brand" },
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../../host/directory-picker" },
     { "path": "../../storage/storage-domain" },
     { "path": "../../typert/protocol" },
+    { "path": "../remote-access/tsconfig.host.json" },
     { "path": "../../util/deque" },
     { "path": "../../util/native-command" },
     { "path": "../../workspace/workspace" }

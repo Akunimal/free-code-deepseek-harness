@@ -30,13 +30,16 @@
       "path": "../ui-renderer"
     },
     {
+      "path": "../ui-responsive"
+    },
+    {
       "path": "../ui-slots"
     },
     {
       "path": "../ui-theme/tsconfig.client.json"
     },
     {
-      "path": "../../credentials/deepseek-account"
+      "path": "../../account/deepseek-account"
     },
     {
       "path": "../ui-settings-models"

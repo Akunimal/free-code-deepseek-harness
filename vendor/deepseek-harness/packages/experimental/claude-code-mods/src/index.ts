@@ -10,14 +10,16 @@
  * @module @deepseek-ai/dsh-experimental-claude-code-mods
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { FiberState, type Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import z from '@deepseek-ai/schemastery'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { AssistantMessage, ContentBlock, TokenUsage } from '@deepseek-ai/dsh-llm'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
-import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 import type { PostToolDecision, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import type { LoadedMod } from './chain.ts'
@@ -46,7 +48,7 @@ export type { BoxProps, ButtonProps, TextProps, UiElement, UiElements, UiNode } 
 export { defineMod, type ModConfig, type ModPlugin, type ModSpec } from './define-mod.ts'
 export { DEFAULT_TOOL_ALIASES } from './tool-names.ts'
 export { KNOWN_EVENTS } from './matcher.ts'
-export { MODS_API_VERSION } from './host-ops.ts'
+export { ModUnansweredError, MODS_API_VERSION } from './host-ops.ts'
 
 /** Plugin config: the limits mod hooks run under. */
 export interface Config {
@@ -74,10 +76,6 @@ const REWRITE_NOTE = '.agents/notes/proposed/feature/2026-06-30-pre-tool-input-r
 
 function assertPositive(field: string, value: number): void {
   if (!Number.isFinite(value) || value <= 0) throw new Error(`claude-code-mods: ${field} must be a positive number of milliseconds`)
-}
-
-function textOf(blocks: readonly ContentBlock[]): string {
-  return blocks.filter((block): block is Extract<ContentBlock, { type: 'text' }> => block.type === 'text').map(block => block.text).join('')
 }
 
 /** The human's own messages among a claim: the prompt a `prompt.submit` hook sees and may rewrite. */
@@ -139,7 +137,7 @@ interface TurnRecord {
 
 /** Fold one committed assistant message into the turn's answer and usage. */
 function foldAssistantMessage(turnRecord: TurnRecord, data: { message: AssistantMessage; usage?: TokenUsage }): void {
-  turnRecord.answer = textOf(data.message.content)
+  turnRecord.answer = extractTextContent(data.message.content)
   if (data.usage === undefined) return
   const { model } = data.message.source
   const usage = turnRecord.usage ?? { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model }
@@ -207,9 +205,8 @@ export class ClaudeCodeMods extends TypertRemoteService {
     bandRows: z.number().default(10),
   })
 
-  // Every harness service is read through `ctx.get` when a mod's call needs it,
-  // so a deployment composes only what its mods use.
-  static inject: string[] = []
+  // Session initialization requires its directory and turn-boundary reader; other services are read on demand.
+  static inject = ['workingDirectory', 'agents']
 
   private readonly engine: ModsEngine<AgentBinding>
   private readonly registrations = new Map<string, Set<() => void>>()
@@ -229,7 +226,7 @@ export class ClaudeCodeMods extends TypertRemoteService {
     const modCommands = new Set<string>()
     const modTools = new Set<string>()
     const report = (line: string): void => { ctx.logger.warn(`claude-code-mods: ${line}`) }
-    const agentOf = (sessionId: string): Agent | undefined => ctx.get('agents')?.get(SessionId(sessionId))
+    const agentOf = (sessionId: string): Agent | undefined => ctx.get('agents')?.get(brandString<SessionId>(sessionId))
     const detached = new DetachedRuns(report)
     const surfaces = new SurfaceTable({
       columns: bandColumns,
@@ -274,6 +271,10 @@ export class ClaudeCodeMods extends TypertRemoteService {
     })
     this.engine = engine
     const registrations = this.registrations
+    // Dependent mod disposers join timer callbacks before this provider's cleanup runs.
+    ctx.on('internal/status', (fiber) => {
+      if (fiber === ctx.fiber && fiber.state === FiberState.UNLOADING) detached.cancel()
+    })
     ctx.effect(() => async () => {
       // Cancel first: a timer callback waiting inside a `$` call ends on this signal, and engine.dispose awaits it.
       detached.cancel()
@@ -287,7 +288,7 @@ export class ClaudeCodeMods extends TypertRemoteService {
     // Read at each use: the registry may mount after this plugin in a composition.
     const isRoot = (agent: Agent): boolean => {
       const agents = ctx.get('agents')
-      return agents === undefined || agents.roots().includes(agent)
+      return agent.session.header.origin !== 'subagent' && (agents === undefined || agents.get(agent.id) === agent)
     }
     /** Root agents that received `session.start`; the registry no longer lists an agent once it is disposed. */
     const startedRoots = new Set<string>()
@@ -304,14 +305,14 @@ export class ClaudeCodeMods extends TypertRemoteService {
     ctx.on('agent/created', async ({ agent, signal }) => {
       if (!isRoot(agent)) return
       startedRoots.add(agent.session.id)
+      // Cancelling creation also cancels directory validation and a waiting hook.
+      /* v8 ignore next -- the loop always supplies an initialization signal; the payload type keeps it optional */
+      const abandon = signal === undefined ? detached.controller.signal : AbortSignal.any([signal, detached.controller.signal])
       const input: SessionStartInput = {
-        cwd: agent.session.header.cwd ?? process.cwd(),
+        cwd: await ctx.workingDirectory.ensure(agent, abandon),
         surface: null,
         isInteractive: ctx.get('userQuestions') !== undefined,
       }
-      // Cancelling the agent's creation abandons a hook still waiting, such as one inside `$.ui.ask`.
-      /* v8 ignore next -- the loop always supplies an initialization signal; the payload type keeps it optional */
-      const abandon = signal === undefined ? detached.controller.signal : AbortSignal.any([signal, detached.controller.signal])
       await engine.raise<SessionStartInput, SessionStartResult>(
         'session.start', input, e => ({ cwd: e.cwd }), { binding: { agent }, signal: abandon },
       )
@@ -344,7 +345,7 @@ export class ClaudeCodeMods extends TypertRemoteService {
       const first = !started.has(turn)
       started.add(turn)
       const prompt = promptMessages(messages)
-      const text = textOf(prompt.flatMap(message => message.content))
+      const text = extractTextContent(prompt.flatMap(message => message.content))
       let submitted: PromptSubmitResult = { text }
       // A batch of injected context alone is not a prompt: Claude Code raises prompt.submit for typed prompts.
       if (prompt.length > 0) {
@@ -422,7 +423,8 @@ export class ClaudeCodeMods extends TypertRemoteService {
       if (modTools.has(exec.name)) return { isError: false, value: text, content: [{ type: 'text', text }] }
       // A built-in tool's success value must satisfy its own output schema: a
       // conforming answer is the tool's result, any other is error-shaped.
-      const definition = ctx.get('tools')?.get(exec.name, agent === undefined ? undefined : scopeOf(agent.ctx))
+      // The definition the pipeline resolved for this call, including a program binding.
+      const definition = exec.definition
       const value = jsonValueOf(answer.result)
       if (definition !== undefined && value !== undefined && validateJsonSchemaValue(definition.output.schema, value).length === 0) {
         return { isError: false, value, content: definition.output.render(exec.arguments, value) }

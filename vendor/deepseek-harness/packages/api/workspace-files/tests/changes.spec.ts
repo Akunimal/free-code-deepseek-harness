@@ -1,12 +1,14 @@
 /** Target-scoped Host changes, fresh filesystem metadata, and watcher ownership. */
 import { afterEach, beforeEach, describe, expect, it, onTestFailed, vi } from 'vitest'
 import type { Mock, MockInstance } from 'vitest'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { watch as nativeWatch } from 'node:fs'
+import { mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { Context } from '@deepseek-ai/cordis'
 import type { FileSystem, FsObservation, FsTarget } from '@deepseek-ai/dsh-fs'
-import { FsVersion } from '@deepseek-ai/dsh-fs'
+import type { FsVersion } from '@deepseek-ai/dsh-fs'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { WorkspaceFiles } from '../src/index.ts'
 import { failureOf, openWorkspace, type Harness } from './harness.ts'
 
@@ -47,7 +49,7 @@ async function observe(path: string, observation: FsObservation): Promise<void> 
   harness.ctx.emit('fs/observed', target, observation, undefined)
 }
 
-const present = (version: string): FsObservation => ({ kind: 'present', version: FsVersion(version) })
+const present = (version: string): FsObservation => ({ kind: 'present', version: brandString<FsVersion>(version) })
 
 /** Own the iterator until its asynchronous watcher close has settled, including failed assertions. */
 function open(
@@ -68,11 +70,36 @@ async function ready(stream: ReturnType<typeof open>): Promise<void> {
   await expect(stream.next()).resolves.toEqual({ done: false, value: { kind: 'ready' } })
 }
 
+/**
+ * Block until this process's native directory watches deliver events. Chokidar
+ * reports `ready` once `fs.watch()` returns, but libuv on darwin builds the
+ * per-process FSEvents stream later on its CoreFoundation thread
+ * (`uv__fsevents_init` only signals that thread), so a mutation that lands
+ * before then is never reported. Closing a second directory handle runs
+ * `uv__fsevents_close`, whose `uv_sem_wait` returns only after
+ * `uv__fsevents_reschedule` rebuilt and started the stream with the remaining
+ * handles, so a watch registered before this call observes the next mutation.
+ * Any existing directory works because the stream is per process; Linux inotify
+ * and Windows `ReadDirectoryChangesW` are armed inside `fs.watch()`, so there
+ * this is an immediate open and close. The HMR config-watch spec waits the same
+ * way; should a libuv release drop the close-time wait, these cases regain the
+ * darwin loss rate rather than failing deterministically.
+ */
+function ensureNativeWatchLive(directory: string): void {
+  nativeWatch(directory).close()
+}
+
 /** Give disposal cases an independently unloadable service owner. */
 async function ownedEndpoint() {
   let service: WorkspaceFiles | undefined
   const fiber = await harness.ctx.plugin(Object.assign((ctx: Context) => {
-    service = new WorkspaceFiles(ctx, { maxBytes: 1024, maxFileBytes: 1024, maxLines: 10, maxEntries: 10 })
+    service = new WorkspaceFiles(ctx, {
+      maxBytes: 1024,
+      maxFileBytes: 1024,
+      maxLines: 10,
+      maxEntries: 10,
+      search: { maxResults: 100, maxEntries: 1000, graceMs: 3000, timeoutMs: 30000, stderrMaxBytes: 65536 },
+    })
   }, { inject: ['fs', 'sandboxPolicy'] }))
   cleanups.push(() => fiber.dispose())
   if (service === undefined) throw new Error('plugin body did not run')
@@ -383,6 +410,40 @@ describe('workspaceFiles.changes — backends and access', () => {
     expect(watch).not.toHaveBeenCalled()
   })
 
+  it('watches a directory whose path descends from the workspace root through a link resolving outside', async () => {
+    await mkdir(join(harness.outside, 'nested'))
+    await symlink(harness.outside, join(harness.workspace, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
+    const path = join(harness.workspace, 'escape', 'nested')
+    const stream = open(harness.endpoint(), path)
+    await ready(stream)
+    const target = await harness.ctx.fs.resolve(join(harness.outside, 'nested'))
+    expect(watch.mock.calls[0]![0]).toEqual({ ...target, displayPath: path })
+    const pending = stream.next()
+    watch.mock.calls[0]![1]()
+    await expect(pending).resolves.toMatchObject({
+      done: false, value: { kind: 'change', change: { absolutePath: harness.ctx.fs.processPath(target) } },
+    })
+  })
+
+  // Windows drops `link/..` from the written path before any link is followed, so there it names the workspace root.
+  it.skipIf(process.platform === 'win32')('rejects a `..` segment after a directory link that resolves outside the workspace', async () => {
+    await symlink(harness.outside, join(harness.workspace, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
+    const path = `${harness.workspace}/escape/..`
+    const stream = open(harness.endpoint(), path)
+    await expect(failureOf(stream.next())).resolves.toEqual({
+      code: 'workspace-file/outside-workspace', details: { path },
+    })
+    expect(watch).not.toHaveBeenCalled()
+  })
+
+  it('rejects the home directory, which the backend expands from `~` without any link in the workspace', async () => {
+    const stream = open(harness.endpoint(), '~')
+    await expect(failureOf(stream.next())).resolves.toEqual({
+      code: 'workspace-file/outside-workspace', details: { path: '~' },
+    })
+    expect(watch).not.toHaveBeenCalled()
+  })
+
   it('allows an outside file under the same read authority', async () => {
     const path = join(harness.outside, 'allowed.txt')
     await writeFile(path, 'outside contents')
@@ -441,6 +502,10 @@ describe('workspaceFiles.changes — backends and access', () => {
     const stream = open(service, path)
     mark('waiting-ready')
     await ready(stream)
+    // The rename below is this directory's only native event, so wait until the
+    // FSEvents stream can report it.
+    ensureNativeWatchLive(harness.outside)
+    mark('native-watch-armed')
     const pending = stream.next()
     mark('renaming')
     await rename(staging, path)
@@ -472,6 +537,7 @@ describe('workspaceFiles.changes — backends and access', () => {
       cleanups.push(async () => { detach() })
       const stream = open(service, harness.workspace)
       await ready(stream)
+      ensureNativeWatchLive(harness.workspace)
       const pending = stream.next()
       if (operation === 'remove') await rm(path)
       else await writeFile(path, 'after external mutation')

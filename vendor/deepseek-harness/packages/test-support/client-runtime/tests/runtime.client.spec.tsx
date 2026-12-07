@@ -1,3 +1,5 @@
+import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+import { brandString } from '@deepseek-ai/dsh-brand'
 // @vitest-environment jsdom
 /**
  * SlotTestRuntime behavior: root declaration + rendering, session
@@ -16,11 +18,11 @@ import { createScope, type SessionReference } from '@deepseek-ai/dsh-api-session
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  PropsRenderSlots, SessionStandardProps, SlotRendererHost,
-} from '@deepseek-ai/dsh-client-ui-slots'
+  GlobalStandardProps, PropsRenderSlots, SessionStandardProps, SlotRendererHost,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     'trt.panel': { kind: 'single'; scope: 'root'; owner: { label?: string } }
     'trt.chat': { kind: 'single'; scope: 'session' }
@@ -238,6 +240,7 @@ describe('sessions', () => {
           values: { subagentCatalog: [
             { createdAt: 1, id: 'other' as SessionId, mode: 'one-shot' },
             { createdAt: 2, id: 'child' as SessionId, mode: 'continuable', label: 'Child' },
+            { createdAt: 3, id: 'external' as SessionId, mode: 'external' },
           ] },
         },
       }
@@ -247,6 +250,7 @@ describe('sessions', () => {
       parentSessionId: parentId, childSessionId: 'child', mode: 'continuable',
     })
     expect(runtime.sessions.subagentAddress('missing' as SessionId)).toBeUndefined()
+    expect(runtime.sessions.subagentAddress('external' as SessionId)).toBeUndefined()
     expect(runtime.sessions.binding(parentId)).toBeUndefined()
     expect(runtime.sessions.binding('child')).toBeUndefined()
     await runtime.dispose()
@@ -261,11 +265,22 @@ describe('sessions', () => {
     const second = runtime.sessions.retain(id, { source: 'testOperation' })
     const scope = first.binding.ctx
     await Promise.all([first.ready, second.ready])
-    expect(info.getSnapshot()).toEqual({ referenceCount: 2, retainedBy: { testOperation: 2 } })
+    expect(info.getSnapshot()).toEqual({ referenceCount: 2, retainedBy: { testOperation: 2 }, connectionCount: 2 })
     expect(runtime.sessions.list.getSnapshot().byId[id]?.retainedBy).toEqual({ testOperation: 2 })
+    expect('retainedFacets' in info.getSnapshot()).toBe(false)
+    const rendered = runtime.sessions.retain(id)
+    expect(info.getSnapshot().retainedFacets).toEqual({ conversation: 1 })
+    rendered.release()
+    const draftHeld = runtime.sessions.retain(id, { source: 'testOperation', connection: false })
+    await draftHeld.ready
+    expect(info.getSnapshot()).toMatchObject({ referenceCount: 3, connectionCount: 2 })
     first.release()
-    expect(info.getSnapshot()).toEqual({ referenceCount: 1, retainedBy: { testOperation: 1 } })
     second.release()
+    expect(info.getSnapshot()).toEqual({ referenceCount: 1, retainedBy: { testOperation: 1 } })
+    const another = runtime.sessions.retain(id, { source: 'testOperation', connection: false })
+    another.release()
+    draftHeld.release()
+    expect('retainedFacets' in info.getSnapshot()).toBe(false)
     await scope.fiber.dispose()
     expect(info.getSnapshot()).toEqual({ referenceCount: 0, retainedBy: {} })
 
@@ -738,11 +753,14 @@ describe('fixture session face', () => {
     await runtime.sessions.add({ id: 's1' })
     const bare = runtime.sessions.behavior('s1')
     expect(() => bare.prompt()).toThrow(/prompt is not stubbed/)
-    expect(() => bare.readAttachment('att-1' as Parameters<typeof bare.readAttachment>[0])).toThrow(/readAttachment is not stubbed/)
+    expect(() => bare.readAttachment({
+      attachmentId: brandString<AttachmentId>('att-1'), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
+    })).toThrow(/readAttachment is not stubbed/)
     expect(() => bare.updateQueue()).toThrow(/updateQueue is not stubbed/)
     expect(() => bare.cancel()).toThrow(/cancel is not stubbed/)
     expect(() => bare.command()).toThrow(/command is not stubbed/)
     expect(() => bare.loadOlder()).toThrow(/loadOlder is not stubbed/)
+    expect(() => bare.consumeOlder()).toThrow('test session "s1": consumeOlder is not stubbed — supply it on the fixture\'s session face')
     expect(() => bare.loadThrough()).toThrow(/loadThrough is not stubbed/)
     expect(() => bare.rename()).toThrow(/rename is not stubbed/)
     const submission = bare.beginSubmission()
@@ -781,6 +799,25 @@ describe('fixture session face', () => {
     expect(view.container.textContent).toContain('todos:1')
     // A never-subscribed key sets without listeners (the empty-notify arm).
     session.projections.set('untouched', 1)
+    await runtime.dispose()
+  })
+
+  it('publishes running status through the real ui-session-status root hook', async () => {
+    const reference = createSnapshotStore<SessionReference | undefined>(undefined)
+    const runtime = await runtimeWithFrame(reference)
+    runtime.slots.register({ name: 'trt.chat' }, (props: SessionStandardProps & GlobalStandardProps) => (
+      <span>running:{props.useSessionStatus(status => String(status.get(props.sessionId)?.running))}</span>
+    ))
+    const view = runtime.renderRoot()
+    await runtime.sessions.add({ id: 's1' })
+    using bound = runtime.sessions.retain('s1' as SessionId)
+    await bound.ready
+    act(() => { reference.set(bound) })
+    expect(view.container.textContent).toContain('running:false')
+
+    act(() => { runtime.remote.emit('api-session/status', ['s1', true]) })
+    expect(view.container.textContent).toContain('running:true')
+    expect(runtime.ctx.uiSession.sessionStatus.getSnapshot().get('s1' as SessionId)?.running).toBe(true)
     await runtime.dispose()
   })
 
@@ -877,6 +914,24 @@ describe('workspaces action face', () => {
     expect(ws.list.getSnapshot().archivedSessionIds).toEqual(['s1'])
     await ws.unarchiveSession('s1' as SessionId)
     expect(ws.list.getSnapshot().archivedSessionIds).toEqual(['s1'])
+    await runtime.dispose()
+  })
+
+  it('archives a Workspace\'s unarchived Sessions by default and honors a stub', async () => {
+    const runtime = await SlotTestRuntime.create()
+    const ws = runtime.workspaces
+    await ws.update((draft) => {
+      draft.items = [{ workspaceId: 'w1', path: '/w1', title: 'w1', sessionIds: ['a', 'b', 'c'], createdAt: '0', updatedAt: '0' }] as never
+      draft.archivedSessionIds = ['b'] as never
+      draft.pinnedSessionIds = ['a', 'z'] as never
+    })
+    await expect(ws.archiveAllSessions('w1' as WorkspaceId)).resolves.toEqual(['a', 'c'])
+    expect(ws.list.getSnapshot().archivedSessionIds).toEqual(['b', 'a', 'c'])
+    expect(ws.list.getSnapshot().pinnedSessionIds).toEqual(['z'])
+    await expect(ws.archiveAllSessions('missing' as WorkspaceId)).resolves.toEqual([])
+    ws.stub('archiveAllSessions', () => Promise.resolve(['x' as SessionId]))
+    await expect(ws.archiveAllSessions('w1' as WorkspaceId)).resolves.toEqual(['x'])
+    expect(ws.calls.map(c => c.method)).toEqual(['archiveAllSessions', 'archiveAllSessions', 'archiveAllSessions'])
     await runtime.dispose()
   })
 })

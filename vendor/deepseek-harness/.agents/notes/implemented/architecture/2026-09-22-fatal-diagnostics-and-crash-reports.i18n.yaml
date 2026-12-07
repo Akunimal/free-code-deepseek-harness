@@ -9,14 +9,14 @@
   en: f7d0c561d7576f9a
   zh: ac96a7d1c470c8cf
 /agent-note-fatal-diagnostics-and-desktop-crash-reports/decision:
-  en: ac461e0ea1702ecc
-  zh: 745def8581dc7974
+  en: 86d298b3a14eaeb0
+  zh: 4d3b76ba8e57970e
 /agent-note-fatal-diagnostics-and-desktop-crash-reports/relationship-to-earlier-decisions:
   en: eced414858f08ef9
   zh: 40639593b0d5bb6f
 /agent-note-fatal-diagnostics-and-desktop-crash-reports/relationship-to-the-desktop-logging-design:
-  en: 7dc438912d10574a
-  zh: 07d05f9f17043d67
+  en: ca4a912437c7b02e
+  zh: 2c7953ce5e8c196f
 /agent-note-fatal-diagnostics-and-desktop-crash-reports/testing:
   en: 864a8e71e3b3378b
   zh: a71807db24d9409c

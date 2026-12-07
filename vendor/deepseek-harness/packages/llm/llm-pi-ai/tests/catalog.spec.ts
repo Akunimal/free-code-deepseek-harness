@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import LlmRuntime, { createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 const configurations = new WeakMap<Context, Awaited<ReturnType<typeof liveConfig>>>()
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
+import { getAllBuiltinModels, getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream'
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript'
 import type { Api, Model, OpenAICompletionsCompat, Provider } from '@earendil-works/pi-ai'
+import { catalogModels, catalogProvider } from '../src/catalog.ts'
 import { resolveProfiles } from '../src/config.ts'
 import { createModels, createProvider, getSupportedThinkingLevels } from '../src/models.ts'
 import { buildProvider, supportedProtocols } from '../src/provider.ts'
@@ -70,47 +72,6 @@ async function harness(config: LlmPiAi.Options): Promise<Context> {
 }
 
 describe('hand-declared providers', () => {
-  it('hides a catalog override without withdrawing the installed model descriptor', async () => {
-    const model = getBuiltinModels('deepseek')[0]!
-    const ctx = await harness({ providers: { deepseek: {
-      modelOverrides: { [model.id]: { selectable: false } },
-    } } })
-    try {
-      expect((await ctx.llm.listModels('deepseek')).map(entry => entry.id)).not.toContain(model.id)
-      expect(await ctx.llm.resolveModelInfo('deepseek', model.id)).toMatchObject({ id: model.id })
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('hides an unavailable model from selection while pinned calls and recovery retain its descriptor', async () => {
-    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
-    const config = gateway(`${server.url}/v1`)
-    const ctx = await bootWithSettings(config)
-    try {
-      const call = { provider: 'acme-gateway', model: 'acme-large', messages: [createUserMessage({
-        content: [{ type: 'text' as const, text: 'continue after the tool result' }], source: { kind: 'test' as const },
-      })] }
-      const before = await ctx.llm.resolveModelInfo(call.provider, call.model)
-      await assemble(ctx, call)
-      await configurations.get(ctx)!.update(gateway(`${server.url}/v1`, {
-        models: [{ id: 'acme-large', name: 'Acme Large', contextWindow: 65_536, maxTokens: 4096, selectable: false }],
-      }))
-      expect(await ctx.llm.listModels(call.provider)).toEqual([])
-      expect(await ctx.llm.resolveModelInfo(call.provider, call.model)).toEqual(before)
-      const continued = await assemble(ctx, call)
-      expect(continued.finish).toEqual({ kind: 'stop' })
-      expect(server.requests).toEqual([
-        expect.objectContaining({ model: 'acme-large' }), expect.objectContaining({ model: 'acme-large' }),
-      ])
-      await configurations.get(ctx)!.update(config)
-      expect((await ctx.llm.listModels(call.provider)).map(model => model.id)).toEqual(['acme-large'])
-      expect(await ctx.llm.resolveModelInfo(call.provider, call.model)).toEqual(before)
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
   it('serves a route pi-ai has never heard of from its own declaration', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = await harness(gateway(`${server.url}/v1`))
@@ -210,7 +171,7 @@ describe('hand-declared providers', () => {
       resolved.get(route)?.piProvider?.getModels() ?? []
 
     expect(modelsOf('acme-gateway')).toMatchObject([
-      { id: 'bare', contextWindow: 262_144, maxTokens: 32_768 },
+      { id: 'bare', contextWindow: 1_000_000, maxTokens: 128_000 },
       { id: 'sized', contextWindow: 8192, maxTokens: 512 },
     ])
     // The fallback is a guess, so a deployment whose gateway serves smaller
@@ -480,6 +441,49 @@ describe('hand-declared providers', () => {
 })
 
 describe('catalog routes with per-model configuration', () => {
+  it('keeps both Azure protocols under the azure catalog route', () => {
+    const provider = resolveProfiles({ azure: {} }).get('azure')?.piProvider
+    if (provider === undefined) throw new Error('the installed catalog ships no azure provider')
+    const models = provider.getModels()
+    const protocols = new Set(models.map(model => model.api))
+
+    expect(provider.id).toBe('azure')
+    expect(protocols).toContain('azure-openai-responses')
+    expect(protocols).toContain('openai-completions')
+    expect(models.every(model => model.provider === 'azure')).toBe(true)
+    expect(catalogProvider('azure-openai-responses')).toBeUndefined()
+  })
+
+  it('requires a protocol for an uncataloged model on the mixed Azure route', () => {
+    expect(() => resolveProfiles({ azure: { models: [{ id: 'private-deployment' }] } }))
+      .toThrow(/needs an api/)
+  })
+
+  it.each(['azure-openai-responses', 'openai-completions'])(
+    'sends Azure %s requests with the configured deployment name',
+    async (api) => {
+      const events = api === 'openai-completions' ? textEvents : [
+        '{"type":"response.created","response":{"id":"resp_azure"}}',
+        '{"type":"response.completed","response":{"id":"resp_azure","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4}}}',
+      ]
+      const server = await mockServer([{ events }])
+      const provider = resolveProfiles({ azure: {} }).get('azure')!.piProvider!
+      const model = provider.getModels().find(model => model.api === api)!
+      const stream = provider.streamSimple(model, normalizeContext({ messages: [] }), {
+        apiKey: 'test-key',
+        env: {
+          AZURE_OPENAI_BASE_URL: server.url,
+          AZURE_OPENAI_API_VERSION: 'v1',
+          AZURE_OPENAI_DEPLOYMENT_NAME_MAP: `${model.id}=private-deployment`,
+        },
+      })
+
+      expect(await stream.result()).toMatchObject({ provider: 'azure', stopReason: 'stop' })
+      expect(server.requests).toEqual([expect.objectContaining({ model: 'private-deployment' })])
+      expect(server.paths).toEqual([api === 'openai-completions' ? '/chat/completions' : '/responses?api-version=v1'])
+    },
+  )
+
   it('serves the installed catalog untouched when the profile lists no models', async () => {
     const server = await mockServer([])
     const ctx = await harness({ providers: { deepseek: { baseURL: server.url } } })
@@ -529,31 +533,6 @@ describe('catalog routes with per-model configuration', () => {
     // Configuring the cap is the deployment choosing one, so it becomes the
     // default the seam materializes into requests that name none.
     expect((await ctx.llm.resolveModelInfo('deepseek', catalogModel.id)).defaultMaxTokens).toBe(4096)
-  })
-
-  it('keeps a declared output capability separate from request defaults and preserves the model effort default', async () => {
-    const server = await mockServer([])
-    const ctx = await harness({
-      providers: {
-        'acme-gateway': {
-          api: 'openai-completions',
-          baseURL: server.url,
-          models: [{
-            id: 'acme-reasoner',
-            contextWindow: 1_048_576,
-            outputMaxTokens: 393_216,
-            reasoningEfforts: { off: null, low: 'low', high: 'high' },
-            defaultReasoningEffort: 'high',
-          }],
-        },
-      },
-    })
-
-    const info = await ctx.llm.resolveModelInfo('acme-gateway', 'acme-reasoner')
-    expect(info.context).toEqual({ contextWindow: 1_048_576 })
-    expect(info.maxOutputTokens).toBe(393_216)
-    expect(info.defaultMaxTokens).toBeUndefined()
-    expect(info.reasoning?.defaultEffort).toBe(ReasoningEffortId('high'))
   })
 
   it('adds a model the installed catalog does not describe to a catalog route', async () => {
@@ -716,7 +695,7 @@ describe('per-model reasoning efforts', () => {
     // defaulting, which is asymmetric: an absent key means "supported" for the
     // five base levels but "unsupported" for xhigh/max. A profile author
     // should not need to know that. Declared `off` with no value stays absent
-    // from the map — supported, send nothing.
+    // from the map — supported, dispatched the protocol's own way.
     expect(model.thinkingLevelMap).toEqual({
       minimal: null,
       medium: null,
@@ -787,14 +766,6 @@ describe('per-model reasoning efforts', () => {
     expect(declare({ off: 'none' })).toThrow(/offers no level beyond "off"/)
     expect(declare({ high: null })).toThrow(/only "off" may leave it empty/)
     expect(declare({ high: '' })).toThrow(/must not be an empty string/)
-  })
-
-  it('rejects a per-model default effort that the declared model does not support', () => {
-    expect(() => resolveProfiles(declared([{
-      id: 'acme-think',
-      reasoningEfforts: { low: 'low' },
-      defaultReasoningEffort: 'high',
-    }]))).toThrow(/defaultReasoningEffort.*not supported/)
   })
 })
 
@@ -928,7 +899,7 @@ describe('compat switches', () => {
   it('rejects a model-level switch on a protocol that has no such field, naming what it offers', () => {
     expect(() => resolveProfiles({
       anthropic: {
-        models: [{ id: 'claude-sonnet-4-5', compat: { thinkingFormat: 'openai' } }],
+        models: [{ id: 'claude-sonnet-4-6', compat: { thinkingFormat: 'openai' } }],
       },
     })).toThrow(/its api is "anthropic-messages", which does not take it.*exists on openai-completions/s)
   })
@@ -1105,7 +1076,7 @@ describe('compat switches', () => {
     await assemble(ctx, {
       provider: 'acme-gateway',
       model: 'acme-think',
-      reasoningEffort: ReasoningEffortId('high'),
+      reasoningEffort: brandString<ReasoningEffortId>('high'),
       system: 'you are a harness',
       messages: [],
     })
@@ -1152,10 +1123,11 @@ describe('compat switches', () => {
   it('serves the Responses compat type on every protocol pi-ai gives it to', () => {
     // pi-ai types azure-openai-responses and openai-codex-responses with the
     // same OpenAIResponsesCompat, so a switch settable on one is settable on all.
-    for (const route of ['azure-openai-responses', 'openai-codex']) {
+    for (const route of ['azure', 'openai-codex']) {
       const models = modelsOf({ [route]: { compat: { supportsDeveloperRole: false } } }, route)
-      const [first] = [...models.values()]
-      expect((first?.compat as { supportsDeveloperRole?: boolean }).supportsDeveloperRole).toBe(false)
+      const model = [...models.values()].find(model => model.api === (route === 'azure' ? 'azure-openai-responses' : 'openai-codex-responses'))
+      expect(model).toBeDefined()
+      expect(model?.compat).toMatchObject({ supportsDeveloperRole: false })
     }
   })
 
@@ -1201,7 +1173,7 @@ describe('resolution snapshots', () => {
       profiles: () => current,
       // Credential resolution is the real await inside a stream call, and the
       // window a configuration change has to land in.
-      resolveApiKey: async () => { await held; return 'k' },
+      resolveApiKey: async (provider) => { if (provider === 'deepseek') await held; return 'k' },
       auth: memoryAuth(),
     })
 
@@ -1310,11 +1282,29 @@ describe('configurable-provider directory', () => {
     expect(offered).toContain('openai-codex')
     expect(offered).toContain('anthropic')
     expect(offered).toContain('openai')
+    expect(offered).toContain('azure')
+    expect(offered).not.toContain('azure-openai-responses')
+  })
+
+  it('leaves out an installed catalog route that ships no chat model', async () => {
+    const ctx = await harness({})
+    const offered = ctx.llm.listConfigurableProviders().map(entry => entry.provider)
+
+    // The installed catalog ships `typesafe` with classifier models only; with
+    // nothing to dispatch a chat request to, the route is not offered and is
+    // not a catalog route anywhere else either.
+    expect(getBuiltinProviders()).toContain('typesafe')
+    expect(getAllBuiltinModels('typesafe').length).toBeGreaterThan(0)
+    expect(getBuiltinModels('typesafe')).toEqual([])
+    expect(offered).not.toContain('typesafe')
+    expect(catalogProvider('typesafe')).toBeUndefined()
+    expect(catalogModels('typesafe').size).toBe(0)
   })
 
   it('lists a route a stored profile names as a catalog route, not a declared one', async () => {
     // `declared` answers catalog membership, so a profile stored against a
-    // route pi-ai ships is not mislabelled as one this deployment invented.
+    // route pi-ai ships is not mislabelled as one this deployment invented,
+    // and it keeps the catalog's endpoint and OAuth-only native auth.
     const ctx = await harness({ providers: { 'openai-codex': { apiKeyEnv: KEY_ENV } } })
 
     expect(ctx.llm.listConfigurableProviders()).toContainEqual({
@@ -1323,6 +1313,8 @@ describe('configurable-provider directory', () => {
       settingsNs: 'llm-pi-ai',
       settingsPath: ['providers', 'openai-codex'],
       declared: false,
+      defaultBaseURL: 'https://chatgpt.com/backend-api',
+      nativeAuth: { env: [], oauth: true },
     })
   })
 })

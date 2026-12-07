@@ -1,0 +1,6 @@
+- region "Voice input":
+  - text: Recommended plugin Official
+  - 'button "View details: Voice input"':
+    - strong: Voice input
+    - text: Dictate with DeepSeek cloud recognition through a DeepSeek account or API key, or download the local SenseVoice model.
+  - status: Dismissed

@@ -3,11 +3,22 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type {
   ConversationGroupData, ConversationGroupedView, ConversationGroupInput,
 } from './groups.ts'
+import type { ConversationFocusKind } from './views.ts'
 
 /** Definition-local identity; start permits initialization when no earlier start is present. */
 export interface ConversationMatchResult {
   readonly id: string
   readonly role: 'start' | 'update'
+  /**
+   * Claim this event on the Definition's target: no other Definition of the
+   * same target receives it, and that target's unmatched-event fallback does
+   * not run. Definitions of other targets and Definitions without a target
+   * still receive it. Two claims on one target, or a claim from a Definition
+   * without a target, throw during dispatch. A claim returned by the fallback
+   * itself has no effect, because the fallback runs only when no Definition of
+   * its target matched.
+   */
+  readonly exclusive?: true
 }
 
 /** Merge-extensible business values published against one Turn. */
@@ -306,12 +317,8 @@ export interface ConversationViewBuilder<Node extends ConversationViewNode = Con
 /** Registry contribution that creates an isolated builder when a Session first uses this target. */
 export interface ConversationViewDefinition<Node extends ConversationViewNode = ConversationViewNode, Snapshot = unknown> {
   readonly target: string
-  /**
-   * Address a tool call in this target's inspector; absent for non-inspection views.
-   * @param callId - tool-call identity from the Session.
-   * @returns the target's opaque focus identity.
-   */
-  toolCallFocus?(callId: string): string
+  /** Focus kinds this target can reveal; absent for views that accept no focus requests. */
+  readonly accepts?: readonly ConversationFocusKind[]
   /** @returns a new Session-owned incremental builder. */
   create(): ConversationViewBuilder<Node, Snapshot>
   /**
