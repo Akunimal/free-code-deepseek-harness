@@ -425,6 +425,12 @@ export interface LlmModelReasoningInfo {
   /** Supported efforts from least to greatest selectable reasoning effort, not predicted token use or latency. */
   efforts: readonly LlmReasoningEffortInfo[]
   /**
+   * Presentation control for the model selector. Omission means a graded
+   * effort selector; `toggle` means the values are a provider's binary
+   * thinking switch and must not be presented as tunable effort tiers.
+   */
+  control?: 'effort' | 'toggle'
+  /**
    * Adapter-configured default materialized into requests when callers omit
    * an effort. Absence preserves the provider's own default.
    */
@@ -454,6 +460,8 @@ export type ToolUpdate = 'in-history' | 'addition-only'
 export interface LlmResolvedModelInfo extends LlmModelInfo {
   /** Provider-owned context capacity when known. */
   context?: LlmModelContext
+  /** Provider-advertised output capacity, distinct from a deployment request default. */
+  maxOutputTokens?: number
   /** Adapter-configured per-request output cap materialized when callers omit one. */
   defaultMaxTokens?: number
   /** Adapter-owned selectable reasoning levels when exposed. */

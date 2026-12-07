@@ -1,74 +1,44 @@
-diff --git a/vendor/deepseek-harness/packages/api/session-controller/src/catalog.ts b/vendor/deepseek-harness/packages/api/session-controller/src/catalog.ts
-index 83ee7a8b93..e584596aba 100644
---- a/vendor/deepseek-harness/packages/api/session-controller/src/catalog.ts
-+++ b/vendor/deepseek-harness/packages/api/session-controller/src/catalog.ts
-@@ -35,6 +35,9 @@ export async function buildModelCatalog(
-               name: effort.name,
-               ...(effort.description === undefined ? {} : { description: effort.description }),
-             })),
-+            ...(resolved.reasoning.control === undefined
-+              ? {}
-+              : { control: resolved.reasoning.control }),
-             ...(resolved.reasoning.defaultEffort === undefined
-               ? {}
-               : { defaultEffort: resolved.reasoning.defaultEffort }),
-
-diff --git a/vendor/deepseek-harness/packages/api/session-controller/src/types.ts b/vendor/deepseek-harness/packages/api/session-controller/src/types.ts
-index a8f0d7e450..4dfb1c39d1 100644
---- a/vendor/deepseek-harness/packages/api/session-controller/src/types.ts
-+++ b/vendor/deepseek-harness/packages/api/session-controller/src/types.ts
-@@ -129,6 +129,8 @@ export interface ModelReasoningEffort {
- /** Selectable reasoning metadata for one exact model route. */
- export interface ModelReasoning {
-   readonly efforts: readonly ModelReasoningEffort[]
-+  /** Omit for graded effort levels; use `toggle` for binary thinking APIs. */
-+  readonly control?: 'effort' | 'toggle'
-   readonly defaultEffort?: string
- }
- 
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx
-index fbeda5d31e..a326b412ad 100644
+index 3cb84c2e132..6c41d4d69cf 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx
-@@ -118,6 +118,7 @@ export function ModelSelect(
+@@ -150,6 +150,7 @@ export function ModelSelect(
      : choices.findIndex(c => c.selection.provider === state.current?.provider && c.selection.model === state.current.model)
    const currentChoice = choices[selectedIndex]
    const reasoning = currentChoice?.model.reasoning
 +  const thinkingToggle = reasoning?.control === 'toggle'
    const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
-   const effortLabel = reasoning === undefined
-     ? state.retainedEffort
-@@ -423,7 +424,7 @@ export function ModelSelect(
+   const effortLabel = currentChoice === undefined
+     ? undefined
+@@ -466,7 +467,7 @@ export function ModelSelect(
        ? t('trigger.selectAria')
        : effortLabel === undefined
          ? t('trigger.aria', { model: modelLabel })
 -        : t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
 +        : t(thinkingToggle ? 'trigger.ariaThinking' : 'trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
-   itemRefs.current = []
-   let itemIndex = 0
-   let modelIndex = 0
-@@ -482,7 +483,7 @@ export function ModelSelect(
-           className={css.menu}
-           style={menuPos ?? MEASURE_STYLE}
-           role={pane === 'model' ? 'group' : 'menu'}
--          aria-label={t('menu.aria')}
-+          aria-label={t(thinkingToggle ? 'menu.ariaThinking' : 'menu.aria')}
+   const renderModelLabel = (
+     provider: ModelLabelOwner['provider'], model: ModelLabelOwner['model'],
+     placement: ModelLabelOwner['placement'], selected: boolean,
+@@ -558,7 +559,7 @@ export function ModelSelect(
+           style={anchorStyle}
+           // A detail pane holds plugin controls and prose, not menu items.
+           role={pane.kind === 'model' || pane.kind === 'detail' ? 'group' : 'menu'}
+-          aria-label={pane.kind === 'detail' ? pane.pane.title : t('menu.aria')}
++          aria-label={pane.kind === 'detail' ? pane.pane.title : t(thinkingToggle ? 'menu.ariaThinking' : 'menu.aria')}
            aria-busy={state.status === 'loading' || busy}
          >
-           {pane === 'root' && (
-@@ -494,7 +495,7 @@ export function ModelSelect(
+           {pane.kind === 'root' && (
+@@ -572,7 +573,7 @@ export function ModelSelect(
                </button>
                {reasoning !== undefined && (
-                 <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { drill('effort') }}>
+                 <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { drill(EFFORT_PANE) }}>
 -                  <span className={css.cellLabel}>{t('menu.effort')}</span>
 +                  <span className={css.cellLabel}>{t(thinkingToggle ? 'menu.thinking' : 'menu.effort')}</span>
                    <span className={css.cellValue}>{effortLabel}</span>
                    <IconChevronRightOutlineRegular className={css.cellChevron} />
                  </button>
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/locales.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/locales.ts
-index a522b55da1..fcd2814abb 100644
+index cb2749f9a98..2217d988c2b 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/locales.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/locales.ts
 @@ -19,9 +19,12 @@ export const zh = {
@@ -97,12 +67,11 @@ index a522b55da1..fcd2814abb 100644
    'effort.providerDefault': 'Default',
    'status.loading': 'Refreshing model list…',
    'error.action': 'Model operation failed: {message}',
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/tests/model-select.client.spec.tsx b/vendor/deepseek-harness/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
-index 470c852ec8..114910746c 100644
+index 88a23d43471..34318e37471 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/tests/model-select.client.spec.tsx
-@@ -113,6 +113,41 @@ describe('ModelSelect reasoning effort', () => {
+@@ -247,6 +247,41 @@ describe('ModelSelect reasoning effort', () => {
      })
    })
  
@@ -144,35 +113,11 @@ index 470c852ec8..114910746c 100644
    it('offers provider default only when the adapter does not configure a model default', () => {
      const directory = createSnapshotStore(state({
        groups: [{
-
-diff --git a/vendor/deepseek-harness/packages/extensions/tool-cordis/src/api-catalog.ts b/vendor/deepseek-harness/packages/extensions/tool-cordis/src/api-catalog.ts
-index f03e9d77a1..7e101f853d 100644
---- a/vendor/deepseek-harness/packages/extensions/tool-cordis/src/api-catalog.ts
-+++ b/vendor/deepseek-harness/packages/extensions/tool-cordis/src/api-catalog.ts
-@@ -5694,7 +5694,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
-   },
-   {
-     name: 'LlmModelReasoningInfo',
--    declaration: 'export interface LlmModelReasoningInfo {\n    efforts: readonly LlmReasoningEffortInfo[];\n    defaultEffort?: ReasoningEffortId;\n}',
-+    declaration: 'export interface LlmModelReasoningInfo {\n    efforts: readonly LlmReasoningEffortInfo[];\n    control?: \'effort\' | \'toggle\';\n    defaultEffort?: ReasoningEffortId;\n}',
-   },
-   {
-     name: 'LlmProviderInfo',
-@@ -5906,7 +5906,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
-   },
-   {
-     name: 'ModelReasoning',
--    declaration: 'export interface ModelReasoning {\n    readonly efforts: readonly ModelReasoningEffort[];\n    readonly defaultEffort?: string;\n}',
-+    declaration: 'export interface ModelReasoning {\n    readonly efforts: readonly ModelReasoningEffort[];\n    readonly control?: \'effort\' | \'toggle\';\n    readonly defaultEffort?: string;\n}',
-   },
-   {
-     name: 'ModelReasoningEffort',
-
 diff --git a/vendor/deepseek-harness/packages/llm/llm-pi-ai/src/adapter.ts b/vendor/deepseek-harness/packages/llm/llm-pi-ai/src/adapter.ts
-index de9f3e0e42..756749d85f 100644
+index 7db6e1d885c..ac14bb13ba4 100644
 --- a/vendor/deepseek-harness/packages/llm/llm-pi-ai/src/adapter.ts
 +++ b/vendor/deepseek-harness/packages/llm/llm-pi-ai/src/adapter.ts
-@@ -190,12 +190,19 @@ function reasoningInfo(
+@@ -238,12 +238,19 @@ function reasoningInfo(
  ): Pick<LlmResolvedModelInfo, 'reasoning'> | Record<string, never> {
    if (!model.reasoning) return {}
    const levels = getSupportedThinkingLevels(model)
@@ -183,22 +128,21 @@ index de9f3e0e42..756749d85f 100644
    return {
      reasoning: {
        efforts: levels.map(level => ({
-         id: ReasoningEffortId(level),
+         id: brandString<ReasoningEffortIdType>(level),
 -        name: `${level.charAt(0).toUpperCase()}${level.slice(1)}`,
 +        name: control === 'toggle'
 +          ? level === 'off' ? 'Off' : 'On'
 +          : `${level.charAt(0).toUpperCase()}${level.slice(1)}`,
        })),
 +      control,
-       ...defaultLevel === undefined ? {} : { defaultEffort: ReasoningEffortId(defaultLevel) },
+       ...defaultLevel === undefined ? {} : { defaultEffort: brandString<ReasoningEffortIdType>(defaultLevel) },
      },
    }
-
 diff --git a/vendor/deepseek-harness/packages/llm/llm-pi-ai/tests/adapter.spec.ts b/vendor/deepseek-harness/packages/llm/llm-pi-ai/tests/adapter.spec.ts
-index d894a1012e..e85b2c97a3 100644
+index 502e2028a12..c4f102c35e4 100644
 --- a/vendor/deepseek-harness/packages/llm/llm-pi-ai/tests/adapter.spec.ts
 +++ b/vendor/deepseek-harness/packages/llm/llm-pi-ai/tests/adapter.spec.ts
-@@ -684,6 +684,59 @@ describe('provider profile lifecycle', () => {
+@@ -915,6 +915,59 @@ describe('provider profile lifecycle', () => {
      expect(server.requests[1]).not.toHaveProperty('reasoning_effort')
    })
  
@@ -230,8 +174,8 @@ index d894a1012e..e85b2c97a3 100644
 +        reasoning: {
 +          control: 'toggle',
 +          efforts: [
-+            { id: ReasoningEffortId('off'), name: 'Off' },
-+            { id: ReasoningEffortId('high'), name: 'On' },
++            { id: brandString<ReasoningEffortId>('off'), name: 'Off' },
++            { id: brandString<ReasoningEffortId>('high'), name: 'On' },
 +          ],
 +        },
 +      })
@@ -239,7 +183,7 @@ index d894a1012e..e85b2c97a3 100644
 +    await assemble(ctx, {
 +      provider: 'mimo-gateway',
 +      model: 'mimo-v2.5',
-+      reasoningEffort: ReasoningEffortId('high'),
++      reasoningEffort: brandString<ReasoningEffortId>('high'),
 +      messages: [],
 +    })
 +    expect(server.requests[0]).toMatchObject({ thinking: { type: 'enabled' } })
@@ -248,24 +192,23 @@ index d894a1012e..e85b2c97a3 100644
 +    await assemble(ctx, {
 +      provider: 'mimo-gateway',
 +      model: 'mimo-v2.5',
-+      reasoningEffort: ReasoningEffortId('off'),
++      reasoningEffort: brandString<ReasoningEffortId>('off'),
 +      messages: [],
 +    })
 +    expect(server.requests[1]).toMatchObject({ thinking: { type: 'disabled' } })
 +    expect(server.requests[1]).not.toHaveProperty('reasoning_effort')
 +  })
 +
-   it('keeps the system role on a declared route whose gateway rejects the developer one', async () => {
+   it('sends the developer role on a declared route only when its switch asks for it', async () => {
      vi.stubEnv('PI_TEST_KEY', 'test-key')
      const server = await mockServer([{ events: textEvents }, { events: textEvents }])
-
 diff --git a/vendor/deepseek-harness/packages/llm/llm/src/types.ts b/vendor/deepseek-harness/packages/llm/llm/src/types.ts
-index 54453607f5..e3f0bf459f 100644
+index 91576953247..9da9483bcea 100644
 --- a/vendor/deepseek-harness/packages/llm/llm/src/types.ts
 +++ b/vendor/deepseek-harness/packages/llm/llm/src/types.ts
-@@ -380,6 +380,12 @@ export interface LlmReasoningEffortInfo {
+@@ -424,6 +424,12 @@ export interface LlmReasoningEffortInfo {
  export interface LlmModelReasoningInfo {
-   /** Supported efforts in adapter-preferred display order. */
+   /** Supported efforts from least to greatest selectable reasoning effort, not predicted token use or latency. */
    efforts: readonly LlmReasoningEffortInfo[]
 +  /**
 +   * Presentation control for the model selector. Omission means a graded
@@ -276,4 +219,3 @@ index 54453607f5..e3f0bf459f 100644
    /**
     * Adapter-configured default materialized into requests when callers omit
     * an effort. Absence preserves the provider's own default.
-

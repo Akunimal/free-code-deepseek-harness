@@ -1,10 +1,10 @@
 diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
-index 9a4ec9123a..074d90a12e 100644
+index 7dfa604be1d..31dc2c19dc1 100644
 --- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
 +++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
-@@ -126,6 +126,25 @@ export interface ConnectionHandle extends ServerContext {
-  */
- export function startConnection(ctx: Context, config: Config, policy: ResolvedReconnectPolicy): ConnectionHandle {
+@@ -143,6 +143,25 @@ export function startConnection(
+   ctx: Context, config: Config, policy: ResolvedReconnectPolicy, status: McpStatusCell, oauth?: McpOAuthCredentials,
+ ): ConnectionHandle {
    const label = `mcp-client(${config.serverName})`
 +  /** Publish a bounded, opt-in status record for the FreeCode desktop shell. */
 +  const publishHostStatus = (
@@ -25,14 +25,22 @@ index 9a4ec9123a..074d90a12e 100644
 +      // A closing Electron pipe must never turn MCP cleanup into a crash.
 +    }
 +  }
-   const incompleteDisposalMessage = `${label}: transport closure could not be confirmed during disposal — server shutdown may be incomplete`
-   const opts: ToolBridgeOptions = {
-     registrationFailure: 'contain',
-@@ -339,6 +358,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-     if (!isCurrent(generation)) return
-     serverInstructions = instructions
-     connectedAt = Date.now()
-+    publishHostStatus('ready', disposers.size)
-     if (failedAttempts > 0) ctx.logger.info(`${label}: reconnected and re-synced tools (attempt ${failedAttempts}/${policy.maxAttempts})`)
-   }
- 
+   const binding = new McpTemplateBinding(ctx, config)
+   const diagnostic = (error: unknown, operation: string): string => binding.diagnostic(error, operation)
+   const lifetime = new AbortController()
+@@ -431,6 +450,7 @@ export function startConnection(
+         // An expired generation stays `reconnecting`: calls the server rejected wait for the next `connected`.
+         if (isCurrent(record) && record.expired === undefined && record.connectedAt !== undefined) {
+           status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
++      publishHostStatus('ready', loader?.size ?? disposers.size)
+         }
+       } catch (error) {
+         if (error instanceof McpToolRegistrationError) lost(record, diagnostic(error, 'tool synchronization'))
+@@ -467,6 +487,7 @@ export function startConnection(
+       serverInstructions = instructions
+       record.connectedAt = Date.now()
+       status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
++      publishHostStatus('ready', loader?.size ?? disposers.size)
+       readiness.resolve({})
+       if (failedAttempts > 0) ctx.logger.info(`${label}: reconnected and re-synced tools (attempt ${failedAttempts}/${policy.maxAttempts})`)
+     } catch (error) {

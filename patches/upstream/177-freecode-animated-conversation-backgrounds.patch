@@ -1,8 +1,8 @@
 diff --git a/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css b/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
-index 1beb31c932..1d5306754c 100644
+index 65dfb72c666..826f35be7c7 100644
 --- a/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
 +++ b/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
-@@ -23,8 +23,32 @@
+@@ -30,8 +30,32 @@
  .phoenixBackground[data-reduced-motion='true'] {
    background: radial-gradient(ellipse at 35% 25%, #9cdef21c, transparent 70%);
  }
@@ -36,7 +36,7 @@ index 1beb31c932..1d5306754c 100644
  
  /* 76px with its rule: the height of the Sidebar's tab strip and header row
 diff --git a/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/PhoenixBackground.tsx b/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/PhoenixBackground.tsx
-index 3e9e7defee..d295626295 100644
+index 3e9e7defee6..d2956262951 100644
 --- a/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/PhoenixBackground.tsx
 +++ b/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/PhoenixBackground.tsx
 @@ -1,12 +1,40 @@
@@ -130,7 +130,7 @@ index 3e9e7defee..d295626295 100644
 +  </div>
  }
 diff --git a/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/phoenixPatterns.ts b/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/phoenixPatterns.ts
-index 0273fae795..808042c059 100644
+index 0273fae795f..808042c0599 100644
 --- a/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/phoenixPatterns.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/phoenixPatterns.ts
 @@ -45,16 +45,21 @@ export const PHOENIX_PATTERNS = [
@@ -314,7 +314,7 @@ index 0273fae795..808042c059 100644
  
  /** Start a pattern inside `host` (must be position:relative). */
 diff --git a/vendor/deepseek-harness/packages/client/ui-conversation/tests/phoenix-background.client.spec.tsx b/vendor/deepseek-harness/packages/client/ui-conversation/tests/phoenix-background.client.spec.tsx
-index db6b5af569..daf73c13f4 100644
+index db6b5af5693..daf73c13f49 100644
 --- a/vendor/deepseek-harness/packages/client/ui-conversation/tests/phoenix-background.client.spec.tsx
 +++ b/vendor/deepseek-harness/packages/client/ui-conversation/tests/phoenix-background.client.spec.tsx
 @@ -8,10 +8,12 @@ vi.mock('../src/client/skeleton/ConversationWidthControls.tsx', () => ({ Convers

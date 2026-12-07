@@ -82,6 +82,8 @@ export const InputBar = memo(function InputBar({
       && message.source.kind === 'user') ?? false)
   const historyOpen = useSession(s => s.openState === 'open') ?? false
   const submissionPending = useSession(s => s.pendingSubmissions.length > 0) ?? false
+  const recovery = useSession(s => s.recovery)
+  const recoveredReadOnly = recovery !== undefined
   const subagent = useSession(s => s.subagent) ?? null
   const removed = useSession(s => s.removed) ?? false
   // Plan mode swaps the composer placeholder (the projection is the folded
@@ -156,13 +158,13 @@ export const InputBar = memo(function InputBar({
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
   const continuable = subagent?.address.mode === 'continuable'
-  const disabled = removed || inert || !live || blocked !== undefined
+  const disabled = removed || inert || !live || blocked !== undefined || recoveredReadOnly
   const locked = disabled
   // The model seat is the ONE control a block leaves live: every block this
   // contract has is cleared by choosing a model, so locking it too would leave
   // the composer asking for the only thing it prevents. The other reasons to
   // be disabled do lock it — there is no session to choose a model for.
-  const modelSeatLocked = removed || inert || !live
+  const modelSeatLocked = removed || inert || !live || recoveredReadOnly
   const machineBusy = input?.phase === 'adjudicating' || input?.phase === 'submitting' || input?.phase === 'sending'
   // The message waits for the Host to accept it; Send shows progress instead of the arrow.
   const sending = input?.phase === 'sending'
@@ -249,7 +251,7 @@ export const InputBar = memo(function InputBar({
   // The host enforces the same image limits at submit for callers that bypass
   // this composer.
   const intakeFiles = useCallback((files: readonly File[], directories?: ReadonlySet<File>): void => {
-    if (uploadDenied || locked || machineBusy || (subagent !== null && !continuable)
+    if (recoveredReadOnly || uploadDenied || locked || machineBusy || (subagent !== null && !continuable)
       || addFiles === undefined || files.length === 0) return
     const rejected = ((): string | null => {
       // Child prompts support images, but not generic file receipts or the
@@ -276,7 +278,7 @@ export const InputBar = memo(function InputBar({
       return addFiles(files, directories)
     })()
     if (rejected !== null) showToast(rejected)
-  }, [uploadDenied, locked, machineBusy, subagent, continuable, addFiles, attachments, imageLimits, showToast, t])
+  }, [recoveredReadOnly, uploadDenied, locked, machineBusy, subagent, continuable, addFiles, attachments, imageLimits, showToast, t])
 
   const canAcceptDrop = !uploadDenied && (subagent === null || continuable) && !locked && !machineBusy && addFiles !== undefined
 
@@ -368,22 +370,14 @@ export const InputBar = memo(function InputBar({
     }
   }, [onRequestWorkspace, workspaceTrigger])
 
-  // A running composer keeps Stop while its draft is empty or the owner blocks
-  // input; an actionable draft gets the busy Send action, delivered through
-  // the same mode plain Enter resolves to. Continuable children use the same
-  // seat as ordinary Sessions. The label names the delivery mode only when the
-  // click would deliver a plain message right now — an enabled button (no
-  // pending upload) over a non-empty draft that is neither a claimed command
-  // nor a `/` line headed for adjudication — so it never describes a delivery
-  // the click cannot or does not perform; every other state keeps plain Send.
-  const primaryStops = running && steeringAvailable && !sending && (empty || blocked !== undefined)
+  const primaryStops = !recoveredReadOnly && running && steeringAvailable && !sending && (empty || blocked !== undefined)
   const primaryRetries = !running && subagent === null && empty && retryableFailure !== undefined
     && !pendingHumanInput && historyOpen && !submissionPending && !disabled && input.queue.length === 0
     && input.phase === 'plain' && retry !== undefined
   // Disabled native buttons may omit mouseleave; their tooltip must close from state.
   const primaryDisabled = primaryStops ? stopAction === undefined
     : (!primaryRetries && empty) || disabled || machineBusy || uploadsPending
-  const interruptible = running && steeringAvailable && sending
+  const interruptible = !recoveredReadOnly && running && steeringAvailable && sending
   const primarySubmitMode = resolveSubmitMode(busyEnter, running, 'enter', steeringAvailable)
   const plainMessageDraft = !empty && input?.phase === 'plain' && !draft.trimStart().startsWith('/')
   const primaryLabel = primaryStops
@@ -451,6 +445,15 @@ export const InputBar = memo(function InputBar({
       {notice?.level === 'info' && (
         <div className={css.notice} role="status">
           {notice.text}
+        </div>
+      )}
+      {recovery !== undefined && (
+        <div className={clsx(css.notice, css.recoveryNotice)} role="status" data-session-recovery>
+          {t('history.recoveredReadOnly', {
+            count: recovery.discardedEvents,
+            seq: recovery.firstInvalidSeq,
+            reason: recovery.reason,
+          })}
         </div>
       )}
       {/* Trigger clicks land on the card, not the editor: the toolbar row's

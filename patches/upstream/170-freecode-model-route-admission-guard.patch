@@ -1,22 +1,25 @@
 diff --git a/vendor/deepseek-harness/packages/api/session-controller/src/commands.ts b/vendor/deepseek-harness/packages/api/session-controller/src/commands.ts
-index 7e900b92ae..fae5d0ef45 100644
+index ac8fd1ca773..f3f76e81c20 100644
 --- a/vendor/deepseek-harness/packages/api/session-controller/src/commands.ts
 +++ b/vendor/deepseek-harness/packages/api/session-controller/src/commands.ts
-@@ -336,8 +336,12 @@ export class SessionCommandController {
-     const hasImage = request.content.some(part => part.type === 'image')
+@@ -369,9 +369,13 @@ export class SessionCommandController {
      const admit = async (): Promise<SessionPromptValue> => {
        try {
+         if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+-        if (hasImage) {
+-          const current = agent.model.current()
+-          if (current !== undefined) {
 +        const current = this.agents.selectionFor(agent).current
-+        // The Session may outlive a provider/model removal or a previous
-+        // process's bootstrap placeholder. Revalidate immediately before
-+        // admission so stale durable selections never reach an upstream.
-+        await this.requireModel(current)
-         if (hasImage) {
--          const current = this.agents.selectionFor(agent).current
-           const model = await this.ctx.llm.resolveModelInfo(current.provider, current.model)
-           if (model.inputModalities !== undefined && !model.inputModalities.includes('image')) {
-             throw new RemoteError(
-@@ -373,7 +377,9 @@ export class SessionCommandController {
++        if (current !== undefined) {
++          // The Session may outlive a provider/model removal or a previous
++          // process's bootstrap placeholder. Revalidate immediately before
++          // admission so stale durable selections never reach an upstream.
++          await this.requireModel(current)
++          if (hasImage) {
+             const model = await this.ctx.llm.resolveModelInfo(current.provider, current.model)
+             if (model.inputModalities !== undefined && !model.inputModalities.includes('image')) {
+               throw new RemoteError(
+@@ -407,7 +411,9 @@ export class SessionCommandController {
        }
        return { accepted: true }
      }
@@ -26,12 +29,12 @@ index 7e900b92ae..fae5d0ef45 100644
 +    return this.agents.serializeImageAdmission(agent, admit)
    }
  
-   private async requireModel(selection: Pick<AgentModelSelection, 'provider' | 'model'>): Promise<void> {
+   /** Recover first input acceptance, including claimed or removed messages, from unseen log entries. */
 diff --git a/vendor/deepseek-harness/packages/api/session-controller/tests/session-models.host.spec.ts b/vendor/deepseek-harness/packages/api/session-controller/tests/session-models.host.spec.ts
-index e852460e93..b47fe7b9b2 100644
+index 6e57d500250..0bbcaa22c3f 100644
 --- a/vendor/deepseek-harness/packages/api/session-controller/tests/session-models.host.spec.ts
 +++ b/vendor/deepseek-harness/packages/api/session-controller/tests/session-models.host.spec.ts
-@@ -688,7 +688,7 @@ describe('Web session model selection', () => {
+@@ -560,7 +560,7 @@ describe('Web session model selection', () => {
      await ctx.fiber.dispose()
    })
  
@@ -40,7 +43,7 @@ index e852460e93..b47fe7b9b2 100644
      const { ctx, sessionId, agent } = await harness()
      const followup = vi.fn()
      Object.assign(agent, { followup })
-@@ -700,9 +700,9 @@ describe('Web session model selection', () => {
+@@ -572,9 +572,9 @@ describe('Web session model selection', () => {
      try {
        expect(await remote.prompt(promptRequest({
          sessionId, mode: 'queue', content: [{ type: 'text', text: 'hello' }],
@@ -53,7 +56,7 @@ index e852460e93..b47fe7b9b2 100644
      } finally {
        list.mockRestore()
        await ctx.fiber.dispose()
-@@ -726,7 +726,7 @@ describe('Web session model selection', () => {
+@@ -598,7 +598,7 @@ describe('Web session model selection', () => {
      }
    })
  
@@ -62,7 +65,7 @@ index e852460e93..b47fe7b9b2 100644
      const { ctx, sessionId, agent } = await harness()
      const followup = vi.fn()
      Object.assign(agent, { followup })
-@@ -735,11 +735,11 @@ describe('Web session model selection', () => {
+@@ -607,13 +607,13 @@ describe('Web session model selection', () => {
        cwd: '/tmp',
      })
  
@@ -72,21 +75,25 @@ index e852460e93..b47fe7b9b2 100644
      }))
 -    expect(admitted).toMatchObject({ ok: true, value: { accepted: true } })
 -    expect(followup).toHaveBeenCalledOnce()
+-    const saved = currentSelection(ctx, sessionId)
+-    expect(await ctx.llm.isModelInCatalog(saved.provider, saved.model)).toBe(false)
 +    expect(refused).toMatchObject({ ok: false, error: { code: 'session/model-unavailable' } })
 +    expect(followup).not.toHaveBeenCalled()
-     const unavailableCatalog = await buildModelCatalog(ctx)
-     expect(unavailableCatalog.routableProviders.includes(currentSelection(ctx, sessionId).provider)).toBe(false)
++    const unavailableCatalog = await buildModelCatalog(ctx)
++    expect(unavailableCatalog.routableProviders.includes(currentSelection(ctx, sessionId).provider)).toBe(false)
  
-@@ -750,7 +750,7 @@ describe('Web session model selection', () => {
+     expect(await remote.selectModel(request({
+       sessionId, provider: 'deepseek-official', model: 'unlisted-but-served',
+@@ -622,7 +622,7 @@ describe('Web session model selection', () => {
      await ctx.fiber.dispose()
    })
  
 -  it('admits a removed model without changing its saved selection', async () => {
 +  it('refuses a removed model without changing its saved selection or session history', async () => {
      const { ctx, sessionId, agent } = await harness({ provider: 'deepseek-official', model: 'removed-model' })
-     const remote = createSessionTestRemote(ctx, {
+     const remote = await createSessionTestRemote(ctx, {
        defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }), cwd: '/tmp',
-@@ -759,8 +759,8 @@ describe('Web session model selection', () => {
+@@ -631,8 +631,8 @@ describe('Web session model selection', () => {
      const followup = vi.fn()
      Object.assign(agent, { followup })
      expect(await remote.prompt(promptRequest({ sessionId, mode: 'queue', content: [{ type: 'text', text: 'hi' }] })))
@@ -98,10 +105,10 @@ index e852460e93..b47fe7b9b2 100644
      expect(currentSelection(ctx, sessionId)).toMatchObject({ provider: 'deepseek-official', model: 'removed-model' })
      await ctx.fiber.dispose()
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/README.md b/vendor/deepseek-harness/packages/client/ui-model-selection/README.md
-index a073d9ec27..6bd1d6dad0 100644
+index f209f94f829..0cfa34bba34 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/README.md
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/README.md
-@@ -47,7 +47,7 @@ The composer replaces the model and effort text with the Models icon when the ex
+@@ -55,7 +55,7 @@ Import this package's `/client` declarations type-only, then register through `c
  
  ### Unroutable sessions
  
@@ -111,10 +118,10 @@ index a073d9ec27..6bd1d6dad0 100644
  ### Selection failures
  
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/README.zh.md b/vendor/deepseek-harness/packages/client/ui-model-selection/README.zh.md
-index bf719d839d..09df9f2f9e 100644
+index a97dd5d95d4..f537fda4348 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/README.zh.md
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/README.zh.md
-@@ -47,7 +47,7 @@ composer 菜单中的模型名称和推理等级均使用 400（regular）字重
+@@ -55,7 +55,7 @@ composer 菜单中的模型名称和推理等级均使用 400（regular）字重
  
  ### 不可路由的会话
  
@@ -124,83 +131,36 @@ index bf719d839d..09df9f2f9e 100644
  ### 选择失败
  
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/package.json b/vendor/deepseek-harness/packages/client/ui-model-selection/package.json
-index 90a4f1dbcb..11d94b45b9 100644
+index 18104ab3411..edee3c93f8f 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/package.json
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/package.json
-@@ -30,6 +30,7 @@
+@@ -31,6 +31,7 @@
        "inject": [
          "@deepseek-ai/dsh-api-session-controller",
          "@deepseek-ai/dsh-client-locale",
 +        "@deepseek-ai/dsh-client-ui-conversation",
          "@deepseek-ai/dsh-client-ui-commands",
-         "@deepseek-ai/dsh-api-remotes"
-       ],
+         "@deepseek-ai/dsh-api-remotes",
+         "@deepseek-ai/dsh-client-ui-responsive"
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/index.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/index.ts
-index af0c325e8a..a6426b5d3a 100644
+index 3918baa7f4d..4e116743984 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/index.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/index.ts
-@@ -104,7 +104,7 @@ function selectionOf(state: ModelDirectoryState, id: string): ModelSelection | u
+@@ -102,11 +102,7 @@ function selectionOf(state: ModelDirectoryState, id: string): ModelSelection | u
+ /** Dictionary namespace owned by this plugin. */
  const NS = 'model'
  
- /** Required services: the contribution registry, the seat's slot registry, locale, and the service's own faces. */
--export const inject = ['commandUi', 'locale', 'sessions', 'slots', 'remote', 'remote.session']
-+export const inject = ['commandUi', 'conversation', 'locale', 'sessions', 'slots', 'remote', 'remote.session']
+-/**
+- * Required services: the contribution registry, the seat's slot registry, locale, the service's own faces, and the
+- * `uiResponsive` owner of the seat's `useMobile` prop.
+- */
+-export const inject = ['commandUi', 'locale', 'sessions', 'slots', 'remote', 'remote.session', 'remote.models', 'remote.subagents', 'uiResponsive']
++export const inject = ['commandUi', 'conversation', 'locale', 'sessions', 'slots', 'remote', 'remote.session', 'remote.models', 'remote.subagents', 'uiResponsive']
  
  /**
   * Client plugin body: mount ModelDirectoryResolver, register the `model` dictionaries,
-diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/locales.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/locales.ts
-index b9344ce98a..54229cce45 100644
---- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/locales.ts
-+++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/locales.ts
-@@ -26,6 +26,9 @@ export const zh = {
-   'menu.effort': '推理等级',
-   'menu.thinking': '思考模式',
-   'effort.providerDefault': 'Default',
-+  'blocked.noModels': '网关尚未验证任何模型。应用会自动重试；较慢的模型检查可能需要最多两分钟。',
-+  'blocked.unavailable': '已保存的模型尚未通过网关验证。请选择列表中的模型以继续。',
-+  'blocked.choose': '请选择一个可用模型以继续。',
-   'status.loading': '正在刷新模型列表…',
-   'error.action': '模型操作失败：{message}',
-   'error.sessionInUse': '当前会话已被占用，可能是其他正在运行的 DSH 导致的（如其他 dsh web、桌面端），请退出其他正在运行的 DSH 后重试。',
-@@ -34,7 +37,7 @@ export const zh = {
-   'search.placeholder': '搜索模型…',
-   'search.clear': '清除搜索',
-   'search.empty': '没有匹配的模型。',
--  'empty.models': '没有可用的模型。',
-+  'empty.models': '网关尚未验证任何模型。应用会自动重试；较慢的模型检查可能需要最多两分钟。',
-   'empty.efforts': '当前模型未提供推理等级。',
- } satisfies Record<string, string>
- 
-@@ -64,10 +67,13 @@ export const en = {
-   'error.sessionInUse': 'This session is already in use, possibly by another running DSH instance (such as dsh web or the desktop app). Quit other running DSH instances and try again.',
-   'action.reload': 'Reload',
-   'warning.groupLoad': '{name} failed to load: {message}',
-+  'blocked.noModels': 'The gateway has not verified any models yet. The app retries automatically; a slow model check can take up to two minutes.',
-+  'blocked.unavailable': 'The saved model has not been verified by the gateway. Choose a listed model to continue.',
-+  'blocked.choose': 'Choose an available model to continue.',
-   'search.placeholder': 'Search models…',
-   'search.clear': 'Clear search',
-   'search.empty': 'No matching models.',
--  'empty.models': 'No models available.',
-+  'empty.models': 'The gateway has not verified any models yet. The app retries automatically; a slow model check can take up to two minutes.',
-   'empty.efforts': 'This model provides no reasoning effort levels.',
- } satisfies Record<ModelKey, string>
- 
-@@ -91,8 +97,11 @@ export const es = {
-   "status.loading": "Actualizando lista de modelos…",
-   "error.action": "Error en la operación del modelo: {message}",
-   "action.reload": "Recargar",
-+  "blocked.noModels": "La pasarela aún no verificó ningún modelo. La app vuelve a intentarlo automáticamente; una comprobación lenta puede tardar hasta dos minutos.",
-+  "blocked.unavailable": "El modelo guardado todavía no fue verificado por la pasarela. Elegí un modelo de la lista para continuar.",
-+  "blocked.choose": "Elegí un modelo disponible para continuar.",
-   "warning.groupLoad": "{name} no se pudo cargar: {message}",
--  "empty.models": "No hay modelos disponibles.",
-+  "empty.models": "La pasarela aún no verificó ningún modelo. La app vuelve a intentarlo automáticamente; una comprobación lenta puede tardar hasta dos minutos.",
-   "blocked.composer": "Este modelo no está disponible — seleccione uno para continuar",
-   "empty.efforts": "Este modelo no ofrece niveles de esfuerzo de razonamiento.",
- }
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
-index 18fa88cc86..77125f63b4 100644
+index 763f1287491..a7f6acb717f 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
 @@ -13,13 +13,17 @@
@@ -225,12 +185,12 @@ index 18fa88cc86..77125f63b4 100644
  
  /** The `ctx.modelDirectories` session model-selection service. */
  export class ModelDirectoryResolver extends Service {
--  static inject = ['sessions', 'remote', 'remote.session']
-+  static inject = ['conversation', 'sessions', 'remote', 'remote.session']
+-  static inject = ['sessions', 'remote', 'remote.session', 'remote.models', 'remote.subagents']
++  static inject = ['conversation', 'sessions', 'remote', 'remote.session', 'remote.models', 'remote.subagents']
  
    private readonly live: LiveState = { directories: new WeakMapWithValues() }
    private readonly catalog: ModelCatalogDirectory
-@@ -82,7 +86,64 @@ export class ModelDirectoryResolver extends Service {
+@@ -90,7 +94,64 @@ export class ModelDirectoryResolver extends Service {
        (name, attributes) => this.ctx.get('productAnalytics')?.track(name, attributes),
      )
      live.directories.set(binding, directory)
@@ -296,11 +256,11 @@ index 18fa88cc86..77125f63b4 100644
        live.directories.delete(binding)
      }, 'ui-model-selection: session directory')
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
-index b27163fb16..296868b700 100644
+index c3e015d905d..be6f92a4fa1 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
-@@ -19,9 +19,11 @@ import type { ModelSelection, ModelSelectionProjection } from '@deepseek-ai/dsh-
- import type { CommandContribution, PopupSelectSpec, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
+@@ -25,9 +25,11 @@ import type { CommandContribution, PopupSelectSpec, SelectOption } from '@deepse
+ import type { SubagentAddress, SubagentSelectModelRequest } from '@deepseek-ai/dsh-subagent/client'
  import type { ModelSelectInjected } from '../src/client/slots.ts'
  import { apply, inject } from '../src/client/index.ts'
 -import { zh } from '../src/client/locales.ts'
@@ -312,10 +272,10 @@ index b27163fb16..296868b700 100644
  
  const GROUPS = [{
    id: 'deepseek-official',
-@@ -106,10 +108,19 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
-   }
-   const remote = Object.assign(new TestRemote(ctx), { session: sessionRemote })
+@@ -134,10 +136,19 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
+   ctx.reflect.provide('remote.models', modelsRemote)
    ctx.reflect.provide('remote.session', sessionRemote)
+   ctx.reflect.provide('remote.subagents', subagentRemote)
 -  const blocks = new Map<SessionId, { reason: string } | undefined>()
 +  const blocks = new Map<SessionId, SnapshotStore<{ reason: string } | undefined>>()
 +  const blockStoreFor = (id: SessionId): SnapshotStore<{ reason: string } | undefined> => {
@@ -334,7 +294,7 @@ index b27163fb16..296868b700 100644
      },
    })
    let contribution: CommandContribution | undefined
-@@ -197,7 +208,8 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
+@@ -231,7 +242,8 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
      setGroups: (next: typeof GROUPS) => { groups = next },
      setCatalogFailure: (next: boolean) => { catalogFailure = next },
      setRoutable: (next: boolean) => { routable = next },
@@ -344,18 +304,18 @@ index b27163fb16..296868b700 100644
    }
  }
  
-@@ -238,8 +250,8 @@ describe('ui-model-selection dual entry', () => {
+@@ -279,8 +291,8 @@ describe('ui-model-selection dual entry', () => {
      expect(options[0]?.active).toBe(true)
      expect(options[1]?.active).toBeUndefined()
      expect(b.popup().searchLabels?.()).toEqual(locale === 'zh'
--      ? { placeholder: '搜索模型…', empty: '没有可用的模型。', noResults: '没有匹配的模型。' }
+-      ? { placeholder: '搜索模型…', empty: '暂无可用模型', noResults: '没有匹配的模型。' }
 -      : { placeholder: 'Search models…', empty: 'No models available.', noResults: 'No matching models.' })
 +      ? { placeholder: zh['search.placeholder'], empty: zh['empty.models'], noResults: zh['search.empty'] }
 +      : { placeholder: en['search.placeholder'], empty: en['empty.models'], noResults: en['search.empty'] })
    })
  
    it('orders popup provider groups account-first while retaining third-party catalog order', async () => {
-@@ -466,8 +478,8 @@ describe('ui-model-selection dual entry', () => {
+@@ -528,8 +540,8 @@ describe('ui-model-selection dual entry', () => {
      }
    })
  
@@ -366,7 +326,7 @@ index b27163fb16..296868b700 100644
      b.mint('s1')
      const face = b.seat().inject!(sid('s1'))
  
-@@ -482,7 +494,7 @@ describe('ui-model-selection dual entry', () => {
+@@ -544,7 +556,7 @@ describe('ui-model-selection dual entry', () => {
      b.remote.emit('settings/document-updated', ['llm-deepseek', 1])
      await Promise.resolve()
      await Promise.resolve()
@@ -375,7 +335,7 @@ index b27163fb16..296868b700 100644
      expect(b.calls.models).toBe(2)
  
      // Recovering clears it without a reload of the surface.
-@@ -494,18 +506,60 @@ describe('ui-model-selection dual entry', () => {
+@@ -556,18 +568,60 @@ describe('ui-model-selection dual entry', () => {
      expect(b.calls.models).toBe(3)
    })
  

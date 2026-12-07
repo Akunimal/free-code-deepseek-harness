@@ -6,6 +6,7 @@ import type { Session, SessionEvent, SessionHeader, SessionId , SessionLogOffset
 import { SESSION_DATA_CORRUPT } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData } from '@deepseek-ai/dsh-session-data'
 import type SessionPersistence from '@deepseek-ai/dsh-session-persistence'
+import type { SessionHandleReadRecovery } from '@deepseek-ai/dsh-session-persistence'
 import type {
   SessionPersistenceRevision,
   SessionPersistenceSnapshot,
@@ -38,6 +39,8 @@ export interface SessionObservation extends Disposable {
   readonly cursor: SessionSeqCursor
   /** Durable source revision for a cold prepared observation. */
   readonly revision?: SessionPersistenceRevision
+  /** Present when the persisted suffix failed semantic validation and was omitted from this read-only prefix. */
+  readonly recovery?: SessionHandleReadRecovery
   /** Exact projection baseline at {@link cursor}, when the registry is mounted. */
   readonly projections?: ProjectionSnapshot
   /** Read-only data under this observation: a live Session's view, or the data a cold read opened. */
@@ -72,6 +75,8 @@ interface PreparedEntry {
   readonly data: ReadonlySessionData
   /** Immutable balanced log (stored events plus in-memory interrupted-turn closers). */
   readonly events: readonly SessionEvent[]
+  /** Immutable suffix-recovery diagnostic, retained with this exact persisted revision. */
+  readonly recovery?: SessionHandleReadRecovery
   /** Active observation leases; a pinned entry (`refs > 0`) is never evicted. */
   refs: number
 }
@@ -266,6 +271,7 @@ export class SessionObservationReader {
         events: entry.events,
         cursor: entry.events.at(-1)?.seq ?? -1,
         revision: entry.revision,
+        ...(entry.recovery === undefined ? {} : { recovery: entry.recovery }),
         ...projections === undefined ? {} : { projections },
         data: entry.data,
         retain: () => {

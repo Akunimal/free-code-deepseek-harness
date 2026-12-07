@@ -6,6 +6,17 @@
  */
 
 import z from '@deepseek-ai/schemastery'
+import type { ProjectActivationConfig } from './project-activation.ts'
+
+const PROJECT_ACTIVATION_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
+const ProjectActivationSchema: z<ProjectActivationConfig> = z.object({
+  toolName: z.string().required().pattern(PROJECT_ACTIVATION_NAME),
+  pathArgument: z.string().required().pattern(PROJECT_ACTIVATION_NAME),
+})
+const OptionalProjectActivation: z<ProjectActivationConfig | undefined> = z.union([
+  ProjectActivationSchema,
+  z.const(undefined),
+])
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { DEFAULT_MAX_INSTRUCTION_BYTES, RECONNECT_DEFAULTS } from './connection.ts'
 import type { ReconnectConfig } from './connection.ts'
@@ -66,6 +77,7 @@ export const StdioSchema = z.object({
   reconnect: ReconnectSchema,
   toolLoading: z.union(['eager', 'on-demand']).default('eager'),
   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
+  projectActivation: OptionalProjectActivation,
 }) as z<StdioConfigInput, StdioConfig>
 
 /** Schema of {@link StreamableHttpConfig}. */
@@ -84,6 +96,7 @@ export const StreamableHttpSchema = z.object({
   reconnect: ReconnectSchema,
   toolLoading: z.union(['eager', 'on-demand']).default('eager'),
   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
+  projectActivation: OptionalProjectActivation,
 }) as z<StreamableHttpConfigInput, StreamableHttpConfig>
 /* jscpd:ignore-end */
 

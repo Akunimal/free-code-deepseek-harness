@@ -369,9 +369,13 @@ export class SessionCommandController {
     const admit = async (): Promise<SessionPromptValue> => {
       try {
         if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
-        if (hasImage) {
-          const current = agent.model.current()
-          if (current !== undefined) {
+        const current = this.agents.selectionFor(agent).current
+        if (current !== undefined) {
+          // The Session may outlive a provider/model removal or a previous
+          // process's bootstrap placeholder. Revalidate immediately before
+          // admission so stale durable selections never reach an upstream.
+          await this.requireModel(current)
+          if (hasImage) {
             const model = await this.ctx.llm.resolveModelInfo(current.provider, current.model)
             if (model.inputModalities !== undefined && !model.inputModalities.includes('image')) {
               throw new RemoteError(
@@ -407,7 +411,9 @@ export class SessionCommandController {
       }
       return { accepted: true }
     }
-    return hasImage ? this.agents.serializeImageAdmission(agent, admit) : admit()
+    // Serialize the route check and prompt admission with model selection so a
+    // concurrent picker change cannot invalidate the model after validation.
+    return this.agents.serializeImageAdmission(agent, admit)
   }
 
   /** Recover first input acceptance, including claimed or removed messages, from unseen log entries. */

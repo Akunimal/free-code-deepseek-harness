@@ -1,608 +1,131 @@
-diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
-index 074d90a12e..f22af473f8 100644
---- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
-+++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
-@@ -15,13 +15,13 @@
-  * @module
+diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/config.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/config.ts
+index 91750f69a06..c12708f7709 100644
+--- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/config.ts
++++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/config.ts
+@@ -6,6 +6,17 @@
   */
  
--import { Client, type Transport } from '@modelcontextprotocol/client'
-+import { Client } from '@modelcontextprotocol/client'
- import type { Context } from '@deepseek-ai/cordis'
- import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
+ import z from '@deepseek-ai/schemastery'
++import type { ProjectActivationConfig } from './project-activation.ts'
++
++const PROJECT_ACTIVATION_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
++const ProjectActivationSchema: z<ProjectActivationConfig> = z.object({
++  toolName: z.string().required().pattern(PROJECT_ACTIVATION_NAME),
++  pathArgument: z.string().required().pattern(PROJECT_ACTIVATION_NAME),
++})
++const OptionalProjectActivation: z<ProjectActivationConfig | undefined> = z.union([
++  ProjectActivationSchema,
++  z.const(undefined),
++])
+ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+ import { DEFAULT_MAX_INSTRUCTION_BYTES, RECONNECT_DEFAULTS } from './connection.ts'
+ import type { ReconnectConfig } from './connection.ts'
+@@ -66,6 +77,7 @@ export const StdioSchema = z.object({
+   reconnect: ReconnectSchema,
+   toolLoading: z.union(['eager', 'on-demand']).default('eager'),
+   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
++  projectActivation: OptionalProjectActivation,
+ }) as z<StdioConfigInput, StdioConfig>
+ 
+ /** Schema of {@link StreamableHttpConfig}. */
+@@ -84,6 +96,7 @@ export const StreamableHttpSchema = z.object({
+   reconnect: ReconnectSchema,
+   toolLoading: z.union(['eager', 'on-demand']).default('eager'),
+   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
++  projectActivation: OptionalProjectActivation,
+ }) as z<StreamableHttpConfigInput, StreamableHttpConfig>
+ /* jscpd:ignore-end */
+ 
+diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
+index 31dc2c19dc1..902a3acb9ff 100644
+--- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
++++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
+@@ -21,17 +21,7 @@ import type { Context } from '@deepseek-ai/cordis'
+ import { assertNever, deepEqualJson, type JsonValue } from '@deepseek-ai/dsh-util-values'
  import type { ServerContext } from './server-context.ts'
  import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
- import { createTransport } from './transport.ts'
--import { syncTools } from './tools.ts'
-+import { createProjectActivationState, syncTools } from './tools.ts'
- import type { ToolBridgeOptions, ToolDisposers } from './tools.ts'
+-import { withDeadline } from './deadline.ts'
+-import {
+-  eventStreamRefused, McpAuthorizationRequired, McpLocalError, mcpRequestError, McpToolError, oauthFailure, sessionRejected,
+-} from './diagnostic.ts'
+-import type { McpOAuthCredentials, McpOAuthGrant } from './oauth-credentials.ts'
+-import type { McpStatusCell } from './status.ts'
+-import type { McpCloseResult } from './types.ts'
+-import { McpGeneration } from './generation.ts'
+-import { McpTemplateBinding } from './credentials.ts'
+-import { MissingTemplateValue } from './templates.ts'
+-import { McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
++import { createProjectActivationState, McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
+ import { McpToolLoader } from './tool-loading.ts'
+ import type { McpToolSend, ToolDisposers } from './tools.ts'
  import type { Config } from './index.ts'
- 
-@@ -150,13 +150,8 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-     registrationFailure: 'contain',
-     serverName: config.serverName,
-     toolCallTimeoutMs: config.toolCallTimeoutMs,
-+    ...(config.projectActivation === undefined ? {} : { projectActivation: config.projectActivation }),
-   }
--  // The initial sync uses 'throw' when failOnStartupError is configured, so
--  // a registration conflict propagates to the startup-await path. Re-syncs
--  // and reconnect syncs always contain conflicts.
--  const startupOpts: ToolBridgeOptions = config.failOnStartupError
--    ? { ...opts, registrationFailure: 'throw' }
--    : opts
- 
-   let disposed = false
-   const maxInstructionBytes = config.maxInstructionBytes ?? DEFAULT_MAX_INSTRUCTION_BYTES
-@@ -274,6 +269,14 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-    * @param startup - Whether this is the plugin's activation attempt.
-    */
-   async function connectGeneration(startup: boolean): Promise<void> {
-+    // Keep each protocol generation's active-project cache isolated from any
-+    // in-flight calls owned by the generation it replaces.
-+    const generationOpts: ToolBridgeOptions = config.projectActivation === undefined
-+      ? opts
-+      : { ...opts, projectActivationState: createProjectActivationState() }
-+    const startupOpts: ToolBridgeOptions = startup && config.failOnStartupError
-+      ? { ...generationOpts, registrationFailure: 'throw' }
-+      : generationOpts
-     const generation = new Client(
-       { name: 'dsh-mcp-client', version: '0.0.1' },
-       {
-@@ -291,7 +294,8 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-     const closed: PromiseWithResolvers<void> = Promise.withResolvers()
-     let attemptSettled = false
-     let closeObserved = false
--    let transport: Transport | undefined
-+    let transport: ReturnType<typeof createTransport> | undefined
-+    let stderrTail = ''
-     const hasClosed = (): boolean => closeObserved
-     client = generation
-     closeClient = closeGeneration
-@@ -316,7 +320,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-       if (!isCurrent(generation)) return
-       ctx.logger.info(`${label}: tool list changed, re-syncing`)
-       try {
--        await enqueueSync(generation)
-+        await enqueueSync(generation, generationOpts)
+@@ -166,6 +156,7 @@ export function startConnection(
+   const diagnostic = (error: unknown, operation: string): string => binding.diagnostic(error, operation)
+   const lifetime = new AbortController()
+   const readiness = Promise.withResolvers<ConnectionOutcome>()
++  const projectActivationState = config.projectActivation === undefined ? undefined : createProjectActivationState()
+   const loader = config.toolLoading === 'on-demand'
+     ? new McpToolLoader(ctx, config.serverName, config.catalogDescriptionMaxLength, status)
+     : undefined
+@@ -259,6 +250,8 @@ export function startConnection(
+           ...binding.redacting ? { redact: (text: string) => binding.redact(text) } : {},
+           ...loader === undefined ? {} : { loader },
+           registrar: status,
++          ...(config.projectActivation === undefined ? {} : { projectActivation: config.projectActivation }),
++          ...(projectActivationState === undefined ? {} : { projectActivationState }),
+         }, disposers, () => isCurrent(record))
+       })
+     })
+@@ -450,7 +443,7 @@ export function startConnection(
+         // An expired generation stays `reconnecting`: calls the server rejected wait for the next `connected`.
+         if (isCurrent(record) && record.expired === undefined && record.connectedAt !== undefined) {
+           status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
+-      publishHostStatus('ready', loader?.size ?? disposers.size)
++          publishHostStatus('ready', loader?.size ?? disposers.size)
+         }
        } catch (error) {
-         if (!disposed) ctx.logger.error(`${label}: tool re-sync failed: ${String(error)}`)
-       }
-@@ -324,6 +328,11 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-     let instructions: string
-     try {
-       transport = createTransport(config)
-+      transport.stderr?.on('data', (chunk: Buffer | string) => {
-+        // Retain enough context for one actionable failure without turning a
-+        // noisy third-party server into an unbounded log or memory sink.
-+        stderrTail = `${stderrTail}${String(chunk)}`.slice(-4_096)
-+      })
-       await generation.connect(transport)
-       if (hasClosed()) {
-         attemptSettled = true
-@@ -339,12 +348,15 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-       if (Buffer.byteLength(instructions) > maxInstructionBytes) {
-         throw new Error(`${label}: server instructions exceed maxInstructionBytes (${maxInstructionBytes})`)
-       }
--      await enqueueSync(generation, startup ? startupOpts : opts)
-+      await enqueueSync(generation, startup ? startupOpts : generationOpts)
-     } catch (error) {
-       if (firstAttemptError === undefined) firstAttemptError = error
-       // Disposal clears current ownership before it closes the generation, so
-       // only a live supervisor reports an attempt failure.
--      if (isCurrent(generation)) ctx.logger.warn(`${label}: connection attempt failed: ${String(error)}`)
-+      if (isCurrent(generation)) {
-+        const diagnostic = stderrTail.trim()
-+        ctx.logger.warn(`${label}: connection attempt failed: ${String(error)}${diagnostic ? `\n${diagnostic}` : ''}`)
-+      }
-       const quiesced = await closeGeneration()
-       attemptSettled = true
-       settleFailedGeneration(generation, quiesced)
+         if (error instanceof McpToolRegistrationError) lost(record, diagnostic(error, 'tool synchronization'))
 diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/index.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/index.ts
-index 3f89532b91..fc4b56dd63 100644
+index 332ee5a3b76..2a142527534 100644
 --- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/index.ts
 +++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/index.ts
-@@ -19,6 +19,7 @@ import { scopeOf } from '@deepseek-ai/dsh-scope'
- import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
- import { DEFAULT_MAX_INSTRUCTION_BYTES, RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from './connection.ts'
+@@ -22,6 +22,7 @@ import { resolveReconnectPolicy, startConnection } from './connection.ts'
  import type { ReconnectConfig } from './connection.ts'
+ import { hasOAuthWithAuthorizationHeader, StdioSchema, StreamableHttpSchema } from './config.ts'
+ import type { ConfigInput } from './config.ts'
 +import type { ProjectActivationConfig } from './project-activation.ts'
  import { registerServerContext } from './server-context.ts'
- // Side-effect type import: declaration-merges `ctx.tools` onto Context.
- import type {} from '@deepseek-ai/dsh-tools'
-@@ -26,6 +27,7 @@ import type {} from '@deepseek-ai/dsh-tools'
- export { createMcpToolDefinition } from './tools.ts'
- export type { McpResult, McpToolDefinitionOptions } from './tools.ts'
- export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
+ import { registerStatusCell } from './status.ts'
+ import { McpOAuthCredentials } from './oauth-credentials.ts'
+@@ -42,6 +43,7 @@ export type * from './types.ts'
+ export type { McpOAuthAuthorization } from './oauth.ts'
+ export type { McpOAuthConfig, McpOAuthConfigInput } from './oauth-options.ts'
+ export type { McpProbeOptions } from './probe.ts'
 +export type { ProjectActivationConfig } from './project-activation.ts'
  
  /** Cordis plugin name used by loader diagnostics. */
  export const name = 'mcp-client'
-@@ -74,6 +76,8 @@ export interface StdioConfig {
-   maxInstructionBytes?: number
-   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
-   reconnect?: ReconnectConfig
+@@ -94,6 +96,8 @@ export interface StdioConfig {
+   toolLoading: 'eager' | 'on-demand'
+   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
+   catalogDescriptionMaxLength: number
 +  /** Optional automatic project activation contract for this MCP server. */
 +  projectActivation?: ProjectActivationConfig
  }
  
  /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
-@@ -98,6 +102,8 @@ export interface StreamableHttpConfig {
-   maxInstructionBytes?: number
-   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
-   reconnect?: ReconnectConfig
+@@ -130,6 +134,8 @@ export interface StreamableHttpConfig {
+   toolLoading: 'eager' | 'on-demand'
+   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
+   catalogDescriptionMaxLength: number
 +  /** Optional automatic project activation contract for this MCP server. */
 +  projectActivation?: ProjectActivationConfig
  }
  
  /** Configuration for one stdio or Streamable HTTP MCP server. */
-@@ -116,6 +122,16 @@ const Reconnect: z<ReconnectConfig> = z.object({
-   maxAttempts: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER).default(RECONNECT_DEFAULTS.maxAttempts),
- })
- 
-+const PROJECT_ACTIVATION_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/
-+const ProjectActivation: z<ProjectActivationConfig> = z.object({
-+  toolName: z.string().required().pattern(PROJECT_ACTIVATION_NAME),
-+  pathArgument: z.string().required().pattern(PROJECT_ACTIVATION_NAME),
-+})
-+const OptionalProjectActivation: z<ProjectActivationConfig | undefined> = z.union([
-+  ProjectActivation,
-+  z.const(undefined),
-+])
-+
- export const Config = z.union([
-   z.object({
-     transport: z.const('stdio'),
-@@ -128,6 +144,7 @@ export const Config = z.union([
-     failOnStartupError: z.boolean().default(false),
-     maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
-     reconnect: Reconnect,
-+    projectActivation: OptionalProjectActivation,
-   }),
-   z.object({
-     transport: z.const('streamable-http'),
-@@ -138,6 +155,7 @@ export const Config = z.union([
-     failOnStartupError: z.boolean().default(false),
-     maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
-     reconnect: Reconnect,
-+    projectActivation: OptionalProjectActivation,
-   }),
- ]) as z<ConfigInput, Config>
- 
-diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/tools.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/tools.ts
-index 9e7b5c0ab5..c05e2ac15b 100644
---- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/tools.ts
-+++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/tools.ts
-@@ -23,6 +23,19 @@ import type { ToolDefinition, ToolExecution, ToolExecutionResult } from '@deepse
- import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools'
- import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools'
- import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-+import {
-+  canonicalProjectPath,
-+  createProjectActivationState,
-+  withProjectActivation,
-+} from './project-activation.ts'
-+import type {
-+  ProjectActivationConfig,
-+  ProjectActivationResult,
-+  ProjectActivationState,
-+} from './project-activation.ts'
-+
-+export { canonicalProjectPath, createProjectActivationState } from './project-activation.ts'
-+export type { ProjectActivationConfig, ProjectActivationState } from './project-activation.ts'
- 
- /** Resolved options relevant to tool bridging. */
- export interface ToolBridgeOptions {
-@@ -30,6 +43,10 @@ export interface ToolBridgeOptions {
-   registrationFailure: 'contain' | 'throw'
-   serverName: string
-   toolCallTimeoutMs: number
-+  /** Optional contract for servers with one active project at a time. */
-+  projectActivation?: ProjectActivationConfig
-+  /** Connection-owned state shared across tool-list synchronization generations. */
-+  projectActivationState?: ProjectActivationState
- }
- 
- /** State for one sync generation: the current set of disposers keyed by public name. */
-@@ -116,11 +133,20 @@ export async function syncTools(
-   opts: ToolBridgeOptions,
-   previous: ToolDisposers,
- ): Promise<ToolDisposers> {
-+  // Programmatic callers may omit the connection-owned state. The connection
-+  // supervisor supplies one that survives tool-list re-syncs and reconnects.
-+  const projectActivationState = opts.projectActivation === undefined
-+    ? undefined
-+    : opts.projectActivationState ?? createProjectActivationState()
-+
-   // Phase 1: fetch and build the next generation without touching the registry.
-   const definitions = new Map<string, ToolDefinition>()
-   const response = client.getServerCapabilities()?.tools === undefined
-     ? { tools: [] }
-     : await client.listTools(undefined, { cacheMode: 'refresh' })
-+  const activationTool = opts.projectActivation === undefined
-+    ? undefined
-+    : response.tools.find(tool => tool.name === opts.projectActivation!.toolName)
-   for (const tool of response.tools) {
-     const publicName = publicToolName(opts.serverName, tool.name)
-     if (definitions.has(publicName)) {
-@@ -131,10 +157,22 @@ export async function syncTools(
-     definitions.set(publicName, createMcpToolDefinition(ctx, {
-       name: publicName,
-       rawName: tool.name,
-+      serverName: opts.serverName,
-       description: tool.description ?? '',
-       inputSchema: tool.inputSchema,
-       outputSchema: tool.outputSchema,
-       taskRequired: tool.execution?.taskSupport === 'required',
-+      ...(opts.projectActivation === undefined ? {} : { projectActivation: opts.projectActivation }),
-+      ...(projectActivationState === undefined ? {} : { projectActivationState }),
-+      ...(activationTool === undefined || opts.projectActivation === undefined ? {} : {
-+        activateProject: (project: string, execution: ToolExecution) => client.callTool(
-+          {
-+            name: activationTool.name,
-+            arguments: { [opts.projectActivation!.pathArgument]: project },
-+          },
-+          { signal: execution.signal, timeout: opts.toolCallTimeoutMs, toolDefinition: activationTool },
-+        ),
-+      }),
-       call: (args, execution) => client.callTool(
-         { name: tool.name, arguments: args },
-         { signal: execution.signal, timeout: opts.toolCallTimeoutMs, toolDefinition: tool },
-@@ -198,6 +236,8 @@ export interface McpToolDefinitionOptions {
-   name: string
-   /** Upstream name used in result diagnostics. */
-   rawName: string
-+  /** Configured MCP server namespace used by structured call diagnostics. */
-+  serverName: string
-   /** Upstream model-facing description. */
-   description: string
-   /** Upstream JSON input schema. */
-@@ -206,6 +246,12 @@ export interface McpToolDefinitionOptions {
-   outputSchema?: unknown
-   /** Whether the upstream tool requires the unsupported task execution extension. */
-   taskRequired?: boolean
-+  /** Optional single-active-workspace contract for this server. */
-+  projectActivation?: ProjectActivationConfig
-+  /** Shared serialized activation state for this connection generation. */
-+  projectActivationState?: ProjectActivationState
-+  /** Invoke the configured project activation tool using its own schema. */
-+  activateProject?(project: string, execution: ToolExecution): Promise<unknown>
-   /**
-    * Obtain one raw MCP result from the provider.
-    * @param args - model arguments admitted by the ToolRuntime.
-@@ -265,6 +311,84 @@ function createOutput(rawName: string, structuredSchema: JsonSchemaNode | undefi
-   }
- }
- 
-+/** Stable outcome taxonomy emitted for every MCP tool invocation. */
-+export type ToolCallStatus =
-+  | 'success'
-+  | 'failed-local'
-+  | 'failed-mcp'
-+  | 'failed-provider'
-+  | 'failed-timeout'
-+  | 'failed-permission'
-+  | 'failed-invalid-response'
-+
-+class ToolCallFailure extends Error {
-+  constructor(message: string, readonly status: Exclude<ToolCallStatus, 'success'>) {
-+    super(message)
-+    this.name = 'ToolCallFailure'
-+  }
-+}
-+
-+function classifyToolCallFailure(error: unknown): Exclude<ToolCallStatus, 'success'> {
-+  if (error instanceof ToolCallFailure) return error.status
-+  const message = error instanceof Error ? error.message : String(error)
-+  if (/timed? out|timeout|aborted|cancell?ed/i.test(message)) return 'failed-timeout'
-+  if (/permission|access denied|not allowed|sandbox|forbidden/i.test(message)) return 'failed-permission'
-+  if (/provider|upstream|429|rate.?limit|api key|authentication/i.test(message)) return 'failed-provider'
-+  if (/schema|invalid response|empty|no output|malformed|expected (?:an )?object/i.test(message)) return 'failed-invalid-response'
-+  if (/mcp|json-?rpc|connection|transport|server|tools\/(?:list|call)/i.test(message)) return 'failed-mcp'
-+  return 'failed-local'
-+}
-+
-+function logToolCall(
-+  ctx: Context,
-+  options: McpToolDefinitionOptions,
-+  requestId: string,
-+  startedAt: number,
-+  status: ToolCallStatus,
-+  error?: unknown,
-+): void {
-+  const record = {
-+    requestId,
-+    server: options.serverName,
-+    tool: options.rawName,
-+    attempt: 1,
-+    status,
-+    durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
-+    ...error === undefined
-+      ? {}
-+      : { error: (error instanceof Error ? error.message : String(error)).slice(0, 1_024) },
-+  }
-+  // Machine-readable and useful for diagnostics, without logging model args or image payloads.
-+  const line = `mcp tool call ${JSON.stringify(record)}`
-+  try {
-+    if (status === 'success') ctx.logger.info(line)
-+    else ctx.logger.error(line)
-+  } catch {
-+    // Diagnostics must never replace the actual tool result or error.
-+  }
-+}
-+
-+/** Resolve the selected session workspace, never the MCP process cwd. */
-+function projectPathFor(execution: ToolExecution): string | undefined {
-+  const cwd = execution.agent?.session.header?.cwd
-+  return typeof cwd === 'string' && cwd.length > 0 ? canonicalProjectPath(cwd) : undefined
-+}
-+
-+/** Bound a failed activation diagnostic to the server response text. */
-+function activationFailure(result: ProjectActivationResult, toolName: string): Error {
-+  let detail = 'the MCP server returned an error'
-+  if (Array.isArray(result.content)) {
-+    detail = extractText(result.content as JsonValue[], toolName).slice(0, 1_024)
-+  } else if ('toolResult' in result) {
-+    try {
-+      detail = JSON.stringify(result.toolResult).slice(0, 1_024)
-+    } catch {
-+      // Keep the stable fallback for cyclic or otherwise unserializable results.
-+    }
-+  }
-+  return new Error(`project activation via MCP tool "${toolName}" failed: ${detail}`)
-+}
-+
- /**
-  * Invoke the caller-owned raw-result callback and prepare canonical content.
-  * MCP isError results reject before image storage so ToolRuntime records failure.
-@@ -276,40 +400,69 @@ function createExecutor(
- ): ToolDefinition['execute'] {
-   const { rawName, taskRequired } = options
-   return async (args: unknown, exec: ToolExecution) => {
--    if (taskRequired) {
--      throw new Error(`Tool "${rawName}" requires task-based execution, which this bridge does not support`)
--    }
--    // The agent loop passes `JSON.parse(model_arguments)` which is usually an
--    // object, but can be any JSON value if the model misbehaves (outputs a bare
--    // string/number/null). Fallback to {} lets the MCP server produce a
--    // specific "missing required param" error the model can learn from.
--    const argsObj = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>
--    const parsed = specTypeSchemas.CallToolResult['~standard'].validate(await options.call(argsObj, exec))
--    if (parsed.issues !== undefined) {
--      throw new Error(`Tool "${rawName}" returned an invalid MCP result: ${parsed.issues.map(issue => issue.message).join('; ')}`)
--    }
--    const result = parsed.value
--
--    const content = result.content as unknown as JsonValue[]
--    const text = extractText(content, rawName)
--
--    // MCP isError → throw so ToolRuntime produces an isError result for the model.
--    if (result.isError === true) {
--      throw new Error(text)
--    }
--
--    const value: McpResult = {
--      content,
--      ...result.structuredContent !== undefined
--        ? { structuredContent: result.structuredContent as JsonValue }
--        : {},
--    }
--    if (containsImage(content)) {
--      const fallback: ContentBlock[] = [{ type: 'text', text: extractText(content, rawName) }]
--      const projected = await prepareImageProjection(ctx, exec, content, rawName)
--      projections.set(exec, { value, fallback, content: projected })
-+    const requestId = String(exec.callId ?? 'unknown')
-+    const startedAt = performance.now()
-+    let status: ToolCallStatus = 'success'
-+    let failure: unknown
-+    try {
-+      if (taskRequired) {
-+        throw new ToolCallFailure(
-+          `Tool "${rawName}" requires task-based execution, which this bridge does not support`,
-+          'failed-local',
-+        )
-+      }
-+      // Invalid model arguments fall back to {} so the MCP server can return
-+      // its specific missing-parameter diagnostic.
-+      const argsObj = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>
-+      const rawResult = await withProjectActivation<ProjectActivationResult, ToolExecution>({
-+        rawName,
-+        args: argsObj,
-+        execution: exec,
-+        project: projectPathFor(exec),
-+        config: options.projectActivation,
-+        state: options.projectActivationState,
-+        call: async (callArgs, execution) => await options.call(callArgs, execution) as ProjectActivationResult,
-+        ...(options.activateProject === undefined ? {} : {
-+          activate: async (project, execution) => await options.activateProject!(project, execution) as ProjectActivationResult,
-+        }),
-+        activationError: activationFailure,
-+      })
-+      const parsed = specTypeSchemas.CallToolResult['~standard'].validate(rawResult)
-+      if (parsed.issues !== undefined) {
-+        throw new ToolCallFailure(
-+          `Tool "${rawName}" returned an invalid MCP result: ${parsed.issues.map(issue => issue.message).join('; ')}`,
-+          'failed-invalid-response',
-+        )
-+      }
-+      const result = parsed.value
-+
-+      const content = result.content as unknown as JsonValue[]
-+      const text = extractText(content, rawName)
-+
-+      // MCP isError → throw so ToolRuntime produces an isError result for the model.
-+      if (result.isError === true) {
-+        throw new ToolCallFailure(text, 'failed-mcp')
-+      }
-+
-+      const value: McpResult = {
-+        content,
-+        ...result.structuredContent !== undefined
-+          ? { structuredContent: result.structuredContent as JsonValue }
-+          : {},
-+      }
-+      if (containsImage(content)) {
-+        const fallback: ContentBlock[] = [{ type: 'text', text: extractText(content, rawName) }]
-+        const projected = await prepareImageProjection(ctx, exec, content, rawName)
-+        projections.set(exec, { value, fallback, content: projected })
-+      }
-+      return value
-+    } catch (error: unknown) {
-+      status = classifyToolCallFailure(error)
-+      failure = error
-+      throw error
-+    } finally {
-+      logToolCall(ctx, options, requestId, startedAt, status, failure)
-     }
--    return value
-   }
- }
- 
-diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/apply.spec.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/apply.spec.ts
-index fff238923f..30329fe520 100644
---- a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/apply.spec.ts
-+++ b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/apply.spec.ts
-@@ -136,6 +136,22 @@ describe('mcp-client plugin module exports', () => {
-     expect(partial.reconnect).toEqual({ enabled: true, initialDelayMs: 100, maxDelayMs: 30_000, maxAttempts: 10 })
-   })
- 
-+  it('Config schema preserves a bounded project activation contract', () => {
-+    const resolved = ConfigSchema({
-+      transport: 'stdio',
-+      serverName: 'srv',
-+      command: 'echo',
-+      projectActivation: { toolName: 'activate_project', pathArgument: 'project' },
-+    } as never)
-+    expect(resolved.projectActivation).toEqual({ toolName: 'activate_project', pathArgument: 'project' })
-+    expect(() => ConfigSchema({
-+      transport: 'stdio',
-+      serverName: 'srv',
-+      command: 'echo',
-+      projectActivation: { toolName: 'activate project', pathArgument: 'project' },
-+    } as never)).toThrow()
-+  })
-+
-   it('Config schema rejects an invalid reconnect block', () => {
-     // schemastery unions wrap branch errors, so assert the throw only.
-     expect(() => ConfigSchema({
-diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/mcp-client.spec.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/mcp-client.spec.ts
-index 4a330850b8..aeb30f8661 100644
---- a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/mcp-client.spec.ts
-+++ b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/mcp-client.spec.ts
-@@ -1,4 +1,5 @@
- import { describe, expect, it, vi, beforeEach } from 'vitest'
-+import { resolve } from 'node:path'
- import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
- import { Context } from '@deepseek-ai/cordis'
- import AttachmentStore, { AttachmentError, AttachmentId } from '@deepseek-ai/dsh-attachment'
-@@ -10,7 +11,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
- import ToolRuntime from '@deepseek-ai/dsh-tools'
- import type { JsonValue } from '@deepseek-ai/dsh-util-values'
- import type { PostToolDecision } from '@deepseek-ai/dsh-tools'
--import { publicToolName, syncTools, type ToolBridgeOptions } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
-+import { canonicalProjectPath, createProjectActivationState, publicToolName, syncTools, type ToolBridgeOptions } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
- import { createTransport } from '@deepseek-ai/dsh-mcp-client/src/transport.ts'
- import type { Config } from '@deepseek-ai/dsh-mcp-client'
- 
-@@ -119,11 +120,11 @@ async function mountRichRegistry(): Promise<{ ctx: Context; attachments: Recordi
-   return { ctx, attachments: ctx.attachments as RecordingAttachmentStore }
- }
- 
--/** Calling-agent stand-in with no durable request header yet. */
--function agentOn(model: string | undefined = 'vision'): object {
-+/** Calling-agent stand-in with an optional durable workspace header. */
-+function agentOn(model: string | undefined = 'vision', cwd?: string): object {
-   return {
-     options: model === undefined ? {} : { provider: 'visual', model },
--    session: { requestHeader: () => undefined },
-+    session: { ...(cwd === undefined ? {} : { header: { cwd } }), requestHeader: () => undefined },
-   }
- }
- 
-@@ -406,6 +407,81 @@ describe('tool execution', () => {
-     )
-   })
- 
-+  it('serializes workspace activation immediately before each MCP call', async () => {
-+    const projectA = canonicalProjectPath(process.cwd())
-+    const projectB = canonicalProjectPath(resolve(process.cwd(), 'packages'))
-+    const activationStarted = Promise.withResolvers<void>()
-+    const releaseActivation = Promise.withResolvers<void>()
-+    const client = createMockClient([
-+      { name: 'activate_project', inputSchema: { type: 'object' } },
-+      { name: 'find_symbol', inputSchema: { type: 'object' } },
-+    ])
-+    client.callTool.mockImplementation(async (params?: Record<string, unknown>) => {
-+      const call = params as { name: string; arguments: Record<string, unknown> }
-+      if (call.name === 'activate_project' && call.arguments.project === projectA) {
-+        activationStarted.resolve()
-+        await releaseActivation.promise
-+      }
-+      return { content: [{ type: 'text', text: 'ok' }] }
-+    })
-+
-+    await syncTools(client as never, ctx, {
-+      ...defaultOpts,
-+      projectActivation: { toolName: 'activate_project', pathArgument: 'project' },
-+      projectActivationState: createProjectActivationState(),
-+    }, new Map())
-+
-+    const callA = ctx.tools.execute({
-+      signal: testToolSignal, callId: ToolCallId('project-a'), name: 'mcp__srv__find_symbol',
-+      arguments: { symbol: 'A' }, agent: agentOn('vision', projectA) as never,
-+    })
-+    await activationStarted.promise
-+    const callB = ctx.tools.execute({
-+      signal: testToolSignal, callId: ToolCallId('project-b'), name: 'mcp__srv__find_symbol',
-+      arguments: { symbol: 'B' }, agent: agentOn('vision', projectB) as never,
-+    })
-+
-+    expect(client.callTool.mock.calls.map(([params]) => (params as { name: string }).name))
-+      .toEqual(['activate_project'])
-+    releaseActivation.resolve()
-+    await Promise.all([callA, callB])
-+
-+    expect(client.callTool.mock.calls.map(([params]) => {
-+      const call = params as { name: string; arguments: Record<string, unknown> }
-+      return [call.name, call.arguments]
-+    })).toEqual([
-+      ['activate_project', { project: projectA }],
-+      ['find_symbol', { symbol: 'A' }],
-+      ['activate_project', { project: projectB }],
-+      ['find_symbol', { symbol: 'B' }],
-+    ])
-+  })
-+
-+  it('emits one bounded machine-readable tool-call record without model arguments', async () => {
-+    const info = vi.spyOn(ctx.logger, 'info').mockImplementation(() => undefined)
-+    const client = createMockClient([{ name: 'contract', inputSchema: { type: 'object' } }])
-+    await syncTools(client as never, ctx, defaultOpts, new Map())
-+    await ctx.tools.execute({
-+      signal: testToolSignal,
-+      callId: ToolCallId('contract-call'),
-+      name: 'mcp__srv__contract',
-+      arguments: { secret: 'must not be logged' },
-+    })
-+
-+    const lines = info.mock.calls.flatMap(call => call.map(String))
-+      .filter(value => value.startsWith('mcp tool call '))
-+    expect(lines).toHaveLength(1)
-+    const record = JSON.parse(lines[0]!.slice('mcp tool call '.length)) as Record<string, unknown>
-+    expect(record).toMatchObject({
-+      requestId: 'contract-call',
-+      server: 'srv',
-+      tool: 'contract',
-+      attempt: 1,
-+      status: 'success',
-+    })
-+    expect(lines[0]).not.toContain('must not be logged')
-+  })
-+
-   it('joins multiple text blocks with newline', async () => {
-     const client = createMockClient(
-       [{ name: 'multi', inputSchema: { type: 'object' } }],
 diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/project-activation.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/project-activation.ts
 new file mode 100644
-index 0000000000..a79c70e18b
+index 00000000000..a79c70e18bb
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/project-activation.ts
 @@ -0,0 +1,92 @@
@@ -698,9 +221,370 @@ index 0000000000..a79c70e18b
 +  state.chain = run.then(() => undefined, () => undefined)
 +  return run
 +}
+diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/tools.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/tools.ts
+index 3e1b7161106..fae986a2c85 100644
+--- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/tools.ts
++++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/tools.ts
+@@ -27,6 +27,19 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+ import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
+ import type { McpToolRegistrar } from './status.ts'
+ import type { McpToolLoader } from './tool-loading.ts'
++import {
++  canonicalProjectPath,
++  createProjectActivationState,
++  withProjectActivation,
++} from './project-activation.ts'
++import type {
++  ProjectActivationConfig,
++  ProjectActivationResult,
++  ProjectActivationState,
++} from './project-activation.ts'
++
++export { canonicalProjectPath, createProjectActivationState } from './project-activation.ts'
++export type { ProjectActivationConfig, ProjectActivationState } from './project-activation.ts'
+ 
+ /** Resolved options relevant to tool bridging. */
+ export interface ToolBridgeOptions {
+@@ -34,6 +47,10 @@ export interface ToolBridgeOptions {
+   toolCallTimeoutMs: number
+   /** Generation cancellation combined with each tool execution's signal. */
+   signal: AbortSignal
++  /** Optional contract for servers with one active project at a time. */
++  projectActivation?: ProjectActivationConfig
++  /** Connection-owned state shared across tool-list synchronization generations. */
++  projectActivationState?: ProjectActivationState
+   /**
+    * Remove secret values from tool-call failures before they reach callers;
+    * a failure keeps its `name` and `code`.
+@@ -197,6 +214,12 @@ export async function syncTools(
+   previous: ToolDisposers,
+   eligible: () => boolean = () => true,
+ ): Promise<ToolDisposers> {
++  // Programmatic callers may omit the connection-owned state. The connection
++  // supervisor supplies one that survives tool-list re-syncs and reconnects.
++  const projectActivationState = opts.projectActivation === undefined
++    ? undefined
++    : opts.projectActivationState ?? createProjectActivationState()
++
+   // Phase 1: fetch and build the next generation without touching the registry.
+   const definitions = new Map<string, { rawName: string; definition: ToolDefinition }>()
+   const sends = new Map<string, McpToolSend>()
+@@ -204,6 +227,9 @@ export async function syncTools(
+     ? { tools: [] }
+     : await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
+   const outputValidators = new AjvJsonSchemaValidator()
++  const activationTool = opts.projectActivation === undefined
++    ? undefined
++    : response.tools.find(tool => tool.name === opts.projectActivation!.toolName)
+   for (const tool of response.tools) {
+     const publicName = publicToolName(opts.serverName, tool.name)
+     if (definitions.has(publicName)) {
+@@ -257,10 +283,22 @@ export async function syncTools(
+     definitions.set(publicName, { rawName: tool.name, definition: createMcpToolDefinition(ctx, {
+       name: publicName,
+       rawName: tool.name,
++      serverName: opts.serverName,
+       description: tool.description ?? '',
+       inputSchema: tool.inputSchema,
+       outputSchema: tool.outputSchema,
+       taskRequired: tool.execution?.taskSupport === 'required',
++      ...(opts.projectActivation === undefined ? {} : { projectActivation: opts.projectActivation }),
++      ...(opts.projectActivationState === undefined ? {} : { projectActivationState: opts.projectActivationState }),
++      ...(activationTool === undefined || opts.projectActivation === undefined ? {} : {
++        activateProject: (project: string, execution: ToolExecution) => client.callTool(
++          {
++            name: activationTool.name,
++            arguments: { [opts.projectActivation!.pathArgument]: project },
++          },
++          { signal: execution.signal, timeout: opts.toolCallTimeoutMs, toolDefinition: activationTool },
++        ),
++      }),
+       call: async (args, execution) => {
+         try {
+           return await send(args, execution)
+@@ -404,6 +442,8 @@ export interface McpToolDefinitionOptions {
+   name: string
+   /** Upstream name used in result diagnostics. */
+   rawName: string
++  /** Configured MCP server namespace used by structured call diagnostics. */
++  serverName: string
+   /** Upstream model-facing description. */
+   description: string
+   /** Upstream JSON input schema. */
+@@ -412,6 +452,12 @@ export interface McpToolDefinitionOptions {
+   outputSchema?: unknown
+   /** Whether the upstream tool requires the unsupported task execution extension. */
+   taskRequired?: boolean
++  /** Optional single-active-workspace contract for this server. */
++  projectActivation?: ProjectActivationConfig
++  /** Shared serialized activation state for this connection generation. */
++  projectActivationState?: ProjectActivationState
++  /** Invoke the configured project activation tool using its own schema. */
++  activateProject?(project: string, execution: ToolExecution): Promise<unknown>
+   /**
+    * Obtain one raw MCP result from the provider.
+    * @param args - model arguments admitted by the ToolRuntime.
+@@ -470,6 +516,84 @@ function createOutput(rawName: string, structuredSchema: JsonSchemaNode | undefi
+   }
+ }
+ 
++/** Stable outcome taxonomy emitted for every MCP tool invocation. */
++export type ToolCallStatus =
++  | 'success'
++  | 'failed-local'
++  | 'failed-mcp'
++  | 'failed-provider'
++  | 'failed-timeout'
++  | 'failed-permission'
++  | 'failed-invalid-response'
++
++class ToolCallFailure extends Error {
++  constructor(message: string, readonly status: Exclude<ToolCallStatus, 'success'>) {
++    super(message)
++    this.name = 'ToolCallFailure'
++  }
++}
++
++function classifyToolCallFailure(error: unknown): Exclude<ToolCallStatus, 'success'> {
++  if (error instanceof ToolCallFailure) return error.status
++  const message = error instanceof Error ? error.message : String(error)
++  if (/timed? out|timeout|aborted|cancell?ed/i.test(message)) return 'failed-timeout'
++  if (/permission|access denied|not allowed|sandbox|forbidden/i.test(message)) return 'failed-permission'
++  if (/provider|upstream|429|rate.?limit|api key|authentication/i.test(message)) return 'failed-provider'
++  if (/schema|invalid response|empty|no output|malformed|expected (?:an )?object/i.test(message)) return 'failed-invalid-response'
++  if (/mcp|json-?rpc|connection|transport|server|tools\/(?:list|call)/i.test(message)) return 'failed-mcp'
++  return 'failed-local'
++}
++
++function logToolCall(
++  ctx: Context,
++  options: McpToolDefinitionOptions,
++  requestId: string,
++  startedAt: number,
++  status: ToolCallStatus,
++  error?: unknown,
++): void {
++  const record = {
++    requestId,
++    server: options.serverName,
++    tool: options.rawName,
++    attempt: 1,
++    status,
++    durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
++    ...error === undefined
++      ? {}
++      : { error: (error instanceof Error ? error.message : String(error)).slice(0, 1_024) },
++  }
++  // Machine-readable and useful for diagnostics, without logging model args or image payloads.
++  const line = `mcp tool call ${JSON.stringify(record)}`
++  try {
++    if (status === 'success') ctx.logger.info(line)
++    else ctx.logger.error(line)
++  } catch {
++    // Diagnostics must never replace the actual tool result or error.
++  }
++}
++
++/** Resolve the selected session workspace, never the MCP process cwd. */
++function projectPathFor(execution: ToolExecution): string | undefined {
++  const cwd = execution.agent?.session.header?.cwd
++  return typeof cwd === 'string' && cwd.length > 0 ? canonicalProjectPath(cwd) : undefined
++}
++
++/** Bound a failed activation diagnostic to the server response text. */
++function activationFailure(result: ProjectActivationResult, toolName: string): Error {
++  let detail = 'the MCP server returned an error'
++  if (Array.isArray(result.content)) {
++    detail = extractText(result.content as JsonValue[], toolName).slice(0, 1_024)
++  } else if ('toolResult' in result) {
++    try {
++      detail = JSON.stringify(result.toolResult).slice(0, 1_024)
++    } catch {
++      // Keep the stable fallback for cyclic or otherwise unserializable results.
++    }
++  }
++  return new Error(`project activation via MCP tool "${toolName}" failed: ${detail}`)
++}
++
+ /**
+  * Invoke the caller-owned raw-result callback and prepare canonical content.
+  * MCP isError results reject before image storage so ToolRuntime records failure.
+@@ -484,12 +608,23 @@ function createExecutor(
+     if (taskRequired) {
+       throw new McpToolError(`Tool "${rawName}" requires task-based execution, which this bridge does not support`, 'MCP_UNSUPPORTED_TASK_EXECUTION')
+     }
+-    // The agent loop passes `JSON.parse(model_arguments)` which is usually an
+-    // object, but can be any JSON value if the model misbehaves (outputs a bare
+-    // string/number/null). Fallback to {} lets the MCP server produce a
+-    // specific "missing required param" error the model can learn from.
+     const argsObj = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>
+-    const parsed = specTypeSchemas.CallToolResult['~standard'].validate(await options.call(argsObj, exec))
++    const rawResult = options.projectActivation === undefined
++      ? await options.call(argsObj, exec)
++      : await withProjectActivation<ProjectActivationResult, ToolExecution>({
++          rawName,
++          args: argsObj,
++          execution: exec,
++          project: exec.cwd,
++          config: options.projectActivation,
++          state: options.projectActivationState,
++          call: async (callArgs, execution) => await options.call(callArgs, execution) as ProjectActivationResult,
++          ...(options.activateProject === undefined ? {} : {
++            activate: async (project, execution) => await options.activateProject!(project, execution) as ProjectActivationResult,
++          }),
++          activationError: (message) => new McpToolError(message, 'MCP_TOOL_ERROR'),
++        })
++    const parsed = specTypeSchemas.CallToolResult['~standard'].validate(rawResult)
+     if (parsed.issues !== undefined) {
+       throw new McpToolError(`Tool "${rawName}" returned an invalid MCP result: ${parsed.issues.map(issue => issue.message).join('; ')}`, 'MCP_INVALID_RESULT')
+     }
+diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/apply.spec.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/apply.spec.ts
+index 3046dccecaa..fe1f6703c77 100644
+--- a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/apply.spec.ts
++++ b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/apply.spec.ts
+@@ -169,6 +169,22 @@ describe('mcp-client plugin module exports', () => {
+     expect(partial.reconnect).toEqual({ enabled: true, initialDelayMs: 100, maxDelayMs: 30_000, maxAttempts: 10 })
+   })
+ 
++  it('Config schema preserves a bounded project activation contract', () => {
++    const resolved = ConfigSchema({
++      transport: 'stdio',
++      serverName: 'srv',
++      command: 'echo',
++      projectActivation: { toolName: 'activate_project', pathArgument: 'project' },
++    } as never)
++    expect(resolved.projectActivation).toEqual({ toolName: 'activate_project', pathArgument: 'project' })
++    expect(() => ConfigSchema({
++      transport: 'stdio',
++      serverName: 'srv',
++      command: 'echo',
++      projectActivation: { toolName: 'activate project', pathArgument: 'project' },
++    } as never)).toThrow()
++  })
++
+   it('Config schema rejects an invalid reconnect block', () => {
+     // schemastery unions wrap branch errors, so assert the throw only.
+     expect(() => ConfigSchema({
+diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/mcp-client.spec.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/mcp-client.spec.ts
+index cc26a193969..08328a95819 100644
+--- a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/mcp-client.spec.ts
++++ b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/mcp-client.spec.ts
+@@ -3,6 +3,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+ import { describe, expect, it, vi, beforeEach } from 'vitest'
++import { resolve } from 'node:path'
+ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+ import { Context } from '@deepseek-ai/cordis'
+ import AttachmentStore, { AttachmentError } from '@deepseek-ai/dsh-attachment'
+@@ -19,6 +20,7 @@ import type { PostToolDecision } from '@deepseek-ai/dsh-tools'
+ import { McpToolRegistrationError, publicToolName, syncTools, type ToolBridgeOptions } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
+ import { McpStatusCell } from '@deepseek-ai/dsh-mcp-client/src/status.ts'
+ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv'
++import { canonicalProjectPath, createProjectActivationState } from '@deepseek-ai/dsh-mcp-client/src/tools.ts'
+ import { createTransport } from '@deepseek-ai/dsh-mcp-client/src/transport.ts'
+ import { Config } from '@deepseek-ai/dsh-mcp-client'
+ 
+@@ -130,11 +132,11 @@ async function mountRichRegistry(): Promise<{ ctx: Context; attachments: Recordi
+   return { ctx, attachments: ctx.attachments as RecordingAttachmentStore }
+ }
+ 
+-/** Calling-agent stand-in with no durable request header yet. */
+-function agentOn(model: string | undefined = 'vision'): object {
++/** Calling-agent stand-in with an optional durable workspace header. */
++function agentOn(model: string | undefined = 'vision', cwd?: string): object {
+   return {
+     options: model === undefined ? {} : { provider: 'visual', model },
+-    session: { requestHeader: () => undefined },
++    session: { ...(cwd === undefined ? {} : { header: { cwd } }), requestHeader: () => undefined },
+   }
+ }
+ 
+@@ -419,6 +421,81 @@ describe('tool execution', () => {
+     )
+   })
+ 
++  it('serializes workspace activation immediately before each MCP call', async () => {
++    const projectA = canonicalProjectPath(process.cwd())
++    const projectB = canonicalProjectPath(resolve(process.cwd(), 'packages'))
++    const activationStarted = Promise.withResolvers<void>()
++    const releaseActivation = Promise.withResolvers<void>()
++    const client = createMockClient([
++      { name: 'activate_project', inputSchema: { type: 'object' } },
++      { name: 'find_symbol', inputSchema: { type: 'object' } },
++    ])
++    client.callTool.mockImplementation(async (params?: Record<string, unknown>) => {
++      const call = params as { name: string; arguments: Record<string, unknown> }
++      if (call.name === 'activate_project' && call.arguments.project === projectA) {
++        activationStarted.resolve()
++        await releaseActivation.promise
++      }
++      return { content: [{ type: 'text', text: 'ok' }] }
++    })
++
++    await syncTools(client as never, ctx, {
++      ...defaultOpts,
++      projectActivation: { toolName: 'activate_project', pathArgument: 'project' },
++      projectActivationState: createProjectActivationState(),
++    }, new Map())
++
++    const callA = ctx.tools.execute({
++      signal: testToolSignal, callId: ToolCallId('project-a'), name: 'mcp__srv__find_symbol',
++      arguments: { symbol: 'A' }, agent: agentOn('vision', projectA) as never,
++    })
++    await activationStarted.promise
++    const callB = ctx.tools.execute({
++      signal: testToolSignal, callId: ToolCallId('project-b'), name: 'mcp__srv__find_symbol',
++      arguments: { symbol: 'B' }, agent: agentOn('vision', projectB) as never,
++    })
++
++    expect(client.callTool.mock.calls.map(([params]) => (params as { name: string }).name))
++      .toEqual(['activate_project'])
++    releaseActivation.resolve()
++    await Promise.all([callA, callB])
++
++    expect(client.callTool.mock.calls.map(([params]) => {
++      const call = params as { name: string; arguments: Record<string, unknown> }
++      return [call.name, call.arguments]
++    })).toEqual([
++      ['activate_project', { project: projectA }],
++      ['find_symbol', { symbol: 'A' }],
++      ['activate_project', { project: projectB }],
++      ['find_symbol', { symbol: 'B' }],
++    ])
++  })
++
++  it('emits one bounded machine-readable tool-call record without model arguments', async () => {
++    const info = vi.spyOn(ctx.logger, 'info').mockImplementation(() => undefined)
++    const client = createMockClient([{ name: 'contract', inputSchema: { type: 'object' } }])
++    await syncTools(client as never, ctx, defaultOpts, new Map())
++    await ctx.tools.execute({
++      signal: testToolSignal,
++      callId: ToolCallId('contract-call'),
++      name: 'mcp__srv__contract',
++      arguments: { secret: 'must not be logged' },
++    })
++
++    const lines = info.mock.calls.flatMap(call => call.map(String))
++      .filter(value => value.startsWith('mcp tool call '))
++    expect(lines).toHaveLength(1)
++    const record = JSON.parse(lines[0]!.slice('mcp tool call '.length)) as Record<string, unknown>
++    expect(record).toMatchObject({
++      requestId: 'contract-call',
++      server: 'srv',
++      tool: 'contract',
++      attempt: 1,
++      status: 'success',
++    })
++    expect(lines[0]).not.toContain('must not be logged')
++  })
++
+   it('joins multiple text blocks with newline', async () => {
+     const client = createMockClient(
+       [{ name: 'multi', inputSchema: { type: 'object' } }],
 diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/tests/project-activation.spec.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/project-activation.spec.ts
 new file mode 100644
-index 0000000000..f3d843e1d8
+index 00000000000..f3d843e1d84
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/mcp/mcp-client/tests/project-activation.spec.ts
 @@ -0,0 +1,123 @@

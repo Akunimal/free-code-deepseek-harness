@@ -1,11 +1,11 @@
 diff --git a/vendor/deepseek-harness/packages/bundle/web-app/presets/standard.patch.yml b/vendor/deepseek-harness/packages/bundle/web-app/presets/standard.patch.yml
-index a0b474b..0423065 100644
+index dbd99f89c21..efc4ea43b8f 100644
 --- a/vendor/deepseek-harness/packages/bundle/web-app/presets/standard.patch.yml
 +++ b/vendor/deepseek-harness/packages/bundle/web-app/presets/standard.patch.yml
-@@ -155,6 +155,24 @@
-             config:
-               fetch: true
+@@ -124,6 +124,24 @@
                searchTimeoutMs: 60000
+           - id: tool-cordis
+             name: '@deepseek-ai/dsh-tool-cordis'
 +          # FreeCode's MCP servers are agent-plane capabilities. These rows
 +          # use the persisted desktop toggles; the host overlay is disabled
 +          # while the Electron web profile is active to avoid duplicate clients.
@@ -26,4 +26,4 @@ index a0b474b..0423065 100644
 +                maxAttempts: 10
            - id: present
              name: '@deepseek-ai/dsh-tool-present'
-           - id: tool-plugin-manager
+           - id: tool-document

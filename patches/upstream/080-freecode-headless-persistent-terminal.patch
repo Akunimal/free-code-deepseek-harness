@@ -1,30 +1,31 @@
 diff --git a/vendor/deepseek-harness/packages/subprocess/subprocess-local/src/index.ts b/vendor/deepseek-harness/packages/subprocess/subprocess-local/src/index.ts
-index 7b11f4f8da..7158280ee1 100644
+index 3ad5beab591..dea5d8f998b 100644
 --- a/vendor/deepseek-harness/packages/subprocess/subprocess-local/src/index.ts
 +++ b/vendor/deepseek-harness/packages/subprocess/subprocess-local/src/index.ts
-@@ -278,6 +278,9 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
-       cols: spec.cols,
-       cwd: spec.cwd,
-       env: { ...activity?.env ?? env, TERM: spec.terminalType },
+@@ -322,7 +322,9 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
+       // Windows 10 22H2) renders the persistent-pwsh prompt tail in a form the
+       // readiness path cannot match; the console host node-pty ships emits it
+       // verbatim, see [Agent Note](../../../../.agents/notes/implemented/bug-fix/2026-09-28-pty-bundled-console-host.md).
+-      ...(platform === 'win32' ? { useConptyDll: true } : {}),
 +      // Use ConPTY on Windows so persistent tool terminals do not create a
 +      // visible console window through node-pty's legacy backend.
-+      ...((this.internals.platform ?? process.platform) === 'win32' ? { useConpty: true } : {}),
++      ...((this.internals.platform ?? process.platform) === 'win32' ? { useConptyDll: true, useConpty: true } : {}),
      }
+     const linuxScope = containmentMode === 'linux-scope' ? this.linuxScopeDecision : undefined
      let scope: ReturnType<typeof prepareLinuxTerminalScope> | undefined
-     let terminal: NodePty.IPty
 diff --git a/vendor/deepseek-harness/packages/subprocess/subprocess-local/tests/local.spec.ts b/vendor/deepseek-harness/packages/subprocess/subprocess-local/tests/local.spec.ts
-index 971f5bdb97..7cf79fdb3c 100644
+index 3229c0837fc..52275b4595b 100644
 --- a/vendor/deepseek-harness/packages/subprocess/subprocess-local/tests/local.spec.ts
 +++ b/vendor/deepseek-harness/packages/subprocess/subprocess-local/tests/local.spec.ts
-@@ -9,6 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
+@@ -10,6 +10,7 @@ import type { IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
  import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
  import type { SubprocessSpawnSpec, SubprocessTerminalHandle, SubprocessTerminalSpawnSpec } from '@deepseek-ai/dsh-subprocess'
  import { childEnv } from '../src/spawn.ts'
 +import type { ProcessInspector } from '../src/process-inspector.ts'
- import { signalLinuxDirectProcess } from '../src/linux-scope.ts'
+ import { LinuxScopeNotStartedError, signalLinuxDirectProcess } from '../src/linux-scope.ts'
  
  function mockWin32ForIsolatedRuntime(): void {
-@@ -300,6 +301,52 @@ describe('LocalSubprocessRuntime', () => {
+@@ -301,6 +302,52 @@ describe('LocalSubprocessRuntime', () => {
      await fiber.dispose()
    })
  

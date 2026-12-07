@@ -1,32 +1,6 @@
-diff --git a/vendor/deepseek-harness/packages/host/open-in-app/README.md b/vendor/deepseek-harness/packages/host/open-in-app/README.md
-index a02f064741..bf44613586 100644
---- a/vendor/deepseek-harness/packages/host/open-in-app/README.md
-+++ b/vendor/deepseek-harness/packages/host/open-in-app/README.md
-@@ -9,6 +9,8 @@ English | [中文](README.zh.md)
- 
- ## Summary
- 
-+On Windows, FreeCode's private-desktop deployment brokers explicit application and directory actions through its authenticated Electron GUI service. A configured broker failure never falls back to an invisible launch. Standalone hosts keep their existing behavior. The GUI broker rejects script/console launchers; the installed GitHub Desktop CLI adapter has an explicit supported exception.
-+
- Use `dsh-host-open-in-app` with its [browser companion](../../client/ui-open-in-app/README.md) to let users open a workspace directory in an installed editor, Git GUI, terminal, or file manager. It offers a fixed application catalog and shows only entries that the host can verify; newly installed applications appear after restart, while missing launchers are removed when detected. Requests require the deployment's browser authentication and host-origin trust checks. Detection and launch commands use configurable deadlines and do not pass inherited credentials to launched applications.
- 
- ## Table of Contents
-diff --git a/vendor/deepseek-harness/packages/host/open-in-app/README.zh.md b/vendor/deepseek-harness/packages/host/open-in-app/README.zh.md
-index 966493118a..208eddbd81 100644
---- a/vendor/deepseek-harness/packages/host/open-in-app/README.zh.md
-+++ b/vendor/deepseek-harness/packages/host/open-in-app/README.zh.md
-@@ -9,6 +9,8 @@ kind: "package-reference"
- 
- ## 概述
- 
-+在 Windows 上，FreeCode 的私有桌面部署通过经过身份验证的 Electron GUI 服务转发显式应用启动和目录打开操作。已配置的转发服务失败时，不会回退到不可见的启动方式。独立主机的现有行为不变。GUI 转发服务拒绝脚本和控制台启动器；已安装的 GitHub Desktop CLI 适配器具有明确支持的例外。
-+
- 将 `dsh-host-open-in-app` 与其[浏览器配套包](../../client/ui-open-in-app/README.zh.md)一起使用，让用户能在已安装的编辑器、Git GUI、终端或文件管理器中打开 workspace 目录。本包提供固定的应用目录，并只显示主机能够验证的条目；新安装的应用在重启后出现，而检测到启动器缺失时会移除对应条目。请求须通过部署的浏览器认证与主机来源信任检查。检测与启动命令使用可配置的期限，且不会把继承的凭据传给启动的应用。
- 
- ## 目录
 diff --git a/vendor/deepseek-harness/packages/host/open-in-app/src/gui-bridge.ts b/vendor/deepseek-harness/packages/host/open-in-app/src/gui-bridge.ts
 new file mode 100644
-index 0000000000..03c1e25a5e
+index 00000000000..03c1e25a5ef
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/host/open-in-app/src/gui-bridge.ts
 @@ -0,0 +1,28 @@
@@ -59,7 +33,7 @@ index 0000000000..03c1e25a5e
 +  return true
 +}
 diff --git a/vendor/deepseek-harness/packages/host/open-in-app/src/resolver.ts b/vendor/deepseek-harness/packages/host/open-in-app/src/resolver.ts
-index 38851ee0cf..d644124cf6 100644
+index 6abc706bad6..d567a1419fd 100644
 --- a/vendor/deepseek-harness/packages/host/open-in-app/src/resolver.ts
 +++ b/vendor/deepseek-harness/packages/host/open-in-app/src/resolver.ts
 @@ -20,6 +20,7 @@ import {
@@ -70,7 +44,7 @@ index 38851ee0cf..d644124cf6 100644
  import {
    OPEN_IN_APP_CATALOG, PATH_TOKEN,
    type OpenInAppApp, type OpenInAppLaunch, type OpenInAppLocator, type OpenInAppPlatformSpec,
-@@ -71,8 +72,13 @@ export type OpenInAppLaunchOutcome = 'launched' | 'missing' | 'failed'
+@@ -72,8 +73,13 @@ export type OpenInAppLaunchOutcome = 'launched' | 'missing' | 'failed'
   * @param options - watch-window length and adapter-specific process options.
   * @returns after the launch is counted successful; rejects on early failure.
   */
@@ -83,10 +57,10 @@ index 38851ee0cf..d644124cf6 100644
 +    }).then(() => {})
 +  }
 +  return new Promise((resolve, reject) => {
-     const child = spawn(command, [...args], {
-       detached: true,
-       stdio: 'ignore',
-@@ -94,6 +100,7 @@ export const launchDetachedApp: OpenInAppLauncher = (command, args, options) =>
+     // Desktop runs the Host with ELECTRON_RUN_AS_NODE=1; inheriting it starts Electron apps such as VS Code in Node mode.
+     // Windows environment names are case-insensitive.
+     const base = Object.fromEntries(Object.entries(scrubbedParentEnv())
+@@ -99,6 +105,7 @@ export const launchDetachedApp: OpenInAppLauncher = (command, args, options) =>
        else settle(() => { reject(new Error(`launcher exited with code ${String(code)}, signal ${String(signalName)}`)) })
      })
    })
@@ -94,7 +68,7 @@ index 38851ee0cf..d644124cf6 100644
  
  /** Injectable platform facts for deterministic tests. */
  export interface OpenInAppInternals {
-@@ -686,7 +693,10 @@ function isMissingExecutable(error: unknown): boolean {
+@@ -691,7 +698,10 @@ function isMissingExecutable(error: unknown): boolean {
  function runShellOpen(
    path: string, watchMs: number, internals: ResolvedInternals,
  ): Promise<OpenInAppLaunchOutcome> {
@@ -108,7 +82,7 @@ index 38851ee0cf..d644124cf6 100644
    return new Promise((resolve) => {
 diff --git a/vendor/deepseek-harness/packages/host/open-in-app/tests/gui-bridge.spec.ts b/vendor/deepseek-harness/packages/host/open-in-app/tests/gui-bridge.spec.ts
 new file mode 100644
-index 0000000000..3892410539
+index 00000000000..38924105390
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/host/open-in-app/tests/gui-bridge.spec.ts
 @@ -0,0 +1,32 @@
@@ -145,7 +119,7 @@ index 0000000000..3892410539
 +  })).rejects.toThrow(/loopback/)
 +})
 diff --git a/vendor/deepseek-harness/packages/util/native-command/README.md b/vendor/deepseek-harness/packages/util/native-command/README.md
-index 386ccfac49..4d24d0d919 100644
+index f0c54748492..e000926fbd6 100644
 --- a/vendor/deepseek-harness/packages/util/native-command/README.md
 +++ b/vendor/deepseek-harness/packages/util/native-command/README.md
 @@ -9,6 +9,8 @@ English | [中文](README.zh.md)
@@ -158,7 +132,7 @@ index 386ccfac49..4d24d0d919 100644
  
  ## Table of Contents
 diff --git a/vendor/deepseek-harness/packages/util/native-command/README.zh.md b/vendor/deepseek-harness/packages/util/native-command/README.zh.md
-index 20f465a42e..7501d6566d 100644
+index d5afb656113..e3791568d09 100644
 --- a/vendor/deepseek-harness/packages/util/native-command/README.zh.md
 +++ b/vendor/deepseek-harness/packages/util/native-command/README.zh.md
 @@ -9,6 +9,8 @@ kind: "package-library"
@@ -171,10 +145,10 @@ index 20f465a42e..7501d6566d 100644
  
  ## 目录
 diff --git a/vendor/deepseek-harness/packages/util/native-command/src/path-opener.ts b/vendor/deepseek-harness/packages/util/native-command/src/path-opener.ts
-index 64a6c754ab..783209c2e5 100644
+index 94c975ef66e..1573197db1b 100644
 --- a/vendor/deepseek-harness/packages/util/native-command/src/path-opener.ts
 +++ b/vendor/deepseek-harness/packages/util/native-command/src/path-opener.ts
-@@ -158,11 +158,12 @@ async function openWindowsPath(path: string, signal: AbortSignal, run: PathOpene
+@@ -151,11 +151,12 @@ async function openWindowsPath(path: string, signal: AbortSignal, run: PathOpene
  /** Open settings through the authenticated Electron shell bridge when present. */
  async function openViaElectronBridge(
    endpoint: string, token: string, path: string, signal: AbortSignal,
@@ -188,7 +162,7 @@ index 64a6c754ab..783209c2e5 100644
      signal,
    })
    if (!response.ok) {
-@@ -173,6 +174,23 @@ async function openViaElectronBridge(
+@@ -166,6 +167,23 @@ async function openViaElectronBridge(
    if (data.error) throw new Error(`file open bridge: ${data.error}`)
  }
  
@@ -212,7 +186,7 @@ index 64a6c754ab..783209c2e5 100644
  /** Translate a WSL path before handing it to the Windows desktop. */
  async function openWslPath(path: string, signal: AbortSignal, run: PathOpenerRunner): Promise<void> {
    const translated = await run('wslpath', ['-w', path], signal, 'hidden')
-@@ -194,6 +212,8 @@ async function openNativePathWithIntent(
+@@ -187,6 +205,8 @@ async function openNativePathWithIntent(
    const env = internals.env ?? process.env
    const wsl = platform === 'linux' && isWsl(internals)
  
@@ -221,7 +195,7 @@ index 64a6c754ab..783209c2e5 100644
    if (platform === 'win32' && intent === 'text-editor') {
      const endpoint = env.FREECODE_FILE_OPEN_ENDPOINT
      const token = env.FREECODE_DIALOG_BRIDGE_TOKEN
-@@ -318,6 +338,7 @@ export async function revealNativePath(
+@@ -311,6 +331,7 @@ export async function revealNativePath(
    signal.throwIfAborted()
    const platform = internals.platform ?? process.platform
    const run = internals.run ?? runNativeCommand
@@ -231,7 +205,7 @@ index 64a6c754ab..783209c2e5 100644
      await run('open', ['-R', path], signal, 'hidden')
 diff --git a/vendor/deepseek-harness/packages/util/native-command/tests/desktop-bridge.spec.ts b/vendor/deepseek-harness/packages/util/native-command/tests/desktop-bridge.spec.ts
 new file mode 100644
-index 0000000000..cac3989856
+index 00000000000..cac39898564
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/util/native-command/tests/desktop-bridge.spec.ts
 @@ -0,0 +1,27 @@
@@ -261,4 +235,97 @@ index 0000000000..cac3989856
 +    platform: 'win32', env: { FREECODE_HEADLESS_DESKTOP: '1' }, run,
 +  })).rejects.toThrow(/configuration/)
 +  expect(run).not.toHaveBeenCalled()
++})
+diff --git a/vendor/deepseek-harness/scripts/tsdown-workspace.d.mts b/vendor/deepseek-harness/scripts/tsdown-workspace.d.mts
+new file mode 100644
+index 00000000000..96a0edb1d75
+--- /dev/null
++++ b/vendor/deepseek-harness/scripts/tsdown-workspace.d.mts
+@@ -0,0 +1,4 @@
++export function discoverTsdownWorkspacePackages(
++  root: string,
++  patterns: readonly string[],
++): string[]
+diff --git a/vendor/deepseek-harness/scripts/tsdown-workspace.mjs b/vendor/deepseek-harness/scripts/tsdown-workspace.mjs
+new file mode 100644
+index 00000000000..6161b46bfb5
+--- /dev/null
++++ b/vendor/deepseek-harness/scripts/tsdown-workspace.mjs
+@@ -0,0 +1,44 @@
++import { existsSync, readdirSync, statSync } from 'node:fs'
++import { join, relative, resolve, sep } from 'node:path'
++
++function isDirectory(path) {
++  try {
++    return statSync(path).isDirectory()
++  } catch {
++    return false
++  }
++}
++
++function childDirectories(parent) {
++  if (!isDirectory(parent)) return []
++  return readdirSync(parent)
++    .filter((name) => !name.startsWith('.'))
++    .map((name) => join(parent, name))
++    .filter(isDirectory)
++}
++
++/** Resolve the current tsdown directory globs to actual workspace packages. */
++export function discoverTsdownWorkspacePackages(root, patterns) {
++  const absoluteRoot = resolve(root)
++  const directories = new Set()
++
++  for (const pattern of patterns) {
++    let candidates = [absoluteRoot]
++    for (const segment of pattern.split('/')) {
++      if (segment === '*') {
++        candidates = candidates.flatMap(childDirectories)
++      } else if (segment.includes('*')) {
++        throw new Error(`Unsupported tsdown workspace segment: ${segment}`)
++      } else {
++        candidates = candidates.map((candidate) => join(candidate, segment))
++      }
++    }
++
++    for (const candidate of candidates) {
++      if (!isDirectory(candidate) || !existsSync(join(candidate, 'package.json'))) continue
++      directories.add(relative(absoluteRoot, candidate).split(sep).join('/'))
++    }
++  }
++
++  return [...directories].sort()
++}
+diff --git a/vendor/deepseek-harness/scripts/tsdown-workspace.spec.ts b/vendor/deepseek-harness/scripts/tsdown-workspace.spec.ts
+new file mode 100644
+index 00000000000..849b2d6dbe1
+--- /dev/null
++++ b/vendor/deepseek-harness/scripts/tsdown-workspace.spec.ts
+@@ -0,0 +1,27 @@
++import { existsSync } from 'node:fs'
++import { join, resolve } from 'node:path'
++import { describe, expect, it } from 'vitest'
++import { discoverTsdownWorkspacePackages } from './tsdown-workspace.mjs'
++
++const root = resolve(import.meta.dirname, '..')
++const clientPatterns = ['vendor/*', 'packages/*/*', 'apps/cli']
++const hostPatterns = [...clientPatterns, 'apps/desktop-host']
++
++describe('tsdown workspace discovery', () => {
++  it('includes only matching directories that own a package manifest', () => {
++    for (const directory of discoverTsdownWorkspacePackages(root, hostPatterns)) {
++      expect(existsSync(join(root, directory, 'package.json')), directory).toBe(true)
++    }
++  })
++
++  it('omits generated Graphify folders without excluding real client and host packages', () => {
++    const client = discoverTsdownWorkspacePackages(root, clientPatterns)
++    const host = discoverTsdownWorkspacePackages(root, hostPatterns)
++
++    expect(client).not.toContain('packages/api/graphify-out')
++    expect(client).not.toContain('packages/client/ui-conversation/graphify-out')
++    expect(client).toContain('packages/client/ui-conversation')
++    expect(host).toContain('apps/desktop-host')
++    expect(client).not.toContain('apps/desktop-host')
++  })
 +})

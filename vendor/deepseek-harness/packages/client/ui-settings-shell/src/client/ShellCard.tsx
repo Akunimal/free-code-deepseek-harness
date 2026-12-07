@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { SettingsForm, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { SettingsForm, SettingsValueField, ToggleField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { formLabels } from './locales.ts'
 import type { ShellCardFace } from './shell-card-controller.ts'
@@ -54,6 +54,32 @@ export function ShellCard(props: ShellCardProps) {
         {...state.maxOutputBytes}
         onEdit={onEditMaxOutputBytes}
         onReset={onResetMaxOutputBytes}
+      />
+      <ToggleField
+        id="plugin-config-shell-rtk"
+        label={t('rtk')}
+        hint={t('rtkHint')}
+        overriddenLabel={t('overridden')}
+        resetLabel={t('reset')}
+        invalidLabel={t('invalidNumber')}
+        disabled={disabled}
+        checked={state.rtk.text === 'true'}
+        {...state.rtk}
+        onEdit={(text) => { props.edit('rtk', text) }}
+        onReset={() => { props.resetField('rtk') }}
+      />
+      <ToggleField
+        id="plugin-config-shell-caveman"
+        label={t('caveman')}
+        hint={t('cavemanHint')}
+        overriddenLabel={t('overridden')}
+        resetLabel={t('reset')}
+        invalidLabel={t('invalidNumber')}
+        disabled={disabled}
+        checked={state.caveman.text === 'true'}
+        {...state.caveman}
+        onEdit={(text) => { props.edit('caveman', text) }}
+        onReset={() => { props.resetField('caveman') }}
       />
     </SettingsForm>
   )

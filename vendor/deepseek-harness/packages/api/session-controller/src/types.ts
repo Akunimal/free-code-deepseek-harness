@@ -12,6 +12,7 @@ import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionPro
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { SessionHandleReadRecovery } from '@deepseek-ai/dsh-session-persistence/recovery'
 
 export type { SessionListMetadata } from '@deepseek-ai/dsh-session-query/types'
 
@@ -495,6 +496,8 @@ export type SessionFollowFrame =
     readonly hasMore: boolean
     readonly projections: SessionProjectionBaseline
     readonly assistantStream?: SessionAssistantStreamBaseline
+    /** The event prefix is recovered from a corrupt suffix; clients must keep this Session read-only. */
+    readonly recovery?: SessionHandleReadRecovery
   }
   | SessionEventEntry
   | { readonly type: 'assistant-stream'; readonly frame: SessionAssistantStreamFrame }

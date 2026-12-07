@@ -1,6 +1,6 @@
 diff --git a/vendor/deepseek-harness/packages/web/tool-web/src/browser.ts b/vendor/deepseek-harness/packages/web/tool-web/src/browser.ts
 new file mode 100644
-index 0000000000..c8ab6610c7
+index 00000000000..d43af7a65cd
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/web/tool-web/src/browser.ts
 @@ -0,0 +1,56 @@
@@ -61,25 +61,25 @@ index 0000000000..c8ab6610c7
 +  }))
 +}
 diff --git a/vendor/deepseek-harness/packages/web/tool-web/src/index.ts b/vendor/deepseek-harness/packages/web/tool-web/src/index.ts
-index 4145fdeb0f..eb8c5c7da0 100644
+index 740cf8079a6..b4d4eb49f00 100644
 --- a/vendor/deepseek-harness/packages/web/tool-web/src/index.ts
 +++ b/vendor/deepseek-harness/packages/web/tool-web/src/index.ts
-@@ -11,10 +11,12 @@ import z from '@deepseek-ai/schemastery'
+@@ -15,10 +15,12 @@ import z from '@deepseek-ai/schemastery'
  import type {} from '@deepseek-ai/dsh-web'
- import { applyWebSearchTool, WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS } from './search.ts'
+ import { applyWebSearchTool, WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, WEB_SEARCH_SUMMARY_MAX_CHARS } from './search.ts'
  import { applyWebFetchTool } from './fetch.ts'
 +import { applyEmbeddedBrowser } from './browser.ts'
-
+ 
  export { WEB_SEARCH_MAX_QUERIES, WEB_SEARCH_MAX_RESULTS, applyWebSearchTool, formatSearchOutput, presentSearchCall, presentSearchResult, searchMetaFromValue, searchMetaFromResult } from './search.ts'
  export type { WebSearchMeta } from './search.ts'
  export { applyWebFetchTool, formatFetchOutput, parseFetchArgs, presentFetchCall, presentFetchResult, fetchMetaFromValue, fetchMetaFromResult } from './fetch.ts'
 +export { applyEmbeddedBrowser, BROWSER_ACTIONS } from './browser.ts'
  export type { WebFetchMeta } from './fetch.ts'
-
+ 
  /** Cordis plugin name used by loader diagnostics. */
-@@ -92,4 +94,5 @@ export function apply(ctx: Context, config: Config): void {
-     applyWebSearchTool(ctx, resolved.searchMaxResults, resolved.searchMaxQueries, resolved.searchTimeoutMs, resolved.fetch)
+@@ -105,4 +107,5 @@ export function apply(ctx: Context, config: Config): void {
+     )
    }
-   if (resolved.fetch) applyWebFetchTool(ctx, resolved.fetchTimeoutMs, resolved.fetchMaxOutputChars)
+   if (resolved.fetch) fetchTools = applyWebFetchTool(ctx, resolved.fetchTimeoutMs, resolved.fetchMaxOutputChars)
 +  applyEmbeddedBrowser(ctx)
  }

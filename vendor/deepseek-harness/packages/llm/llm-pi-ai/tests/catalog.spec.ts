@@ -72,6 +72,47 @@ async function harness(config: LlmPiAi.Options): Promise<Context> {
 }
 
 describe('hand-declared providers', () => {
+  it('hides a catalog override without withdrawing the installed model descriptor', async () => {
+    const model = getBuiltinModels('deepseek')[0]!
+    const ctx = await harness({ providers: { deepseek: {
+      modelOverrides: { [model.id]: { selectable: false } },
+    } } })
+    try {
+      expect((await ctx.llm.listModels('deepseek')).map(entry => entry.id)).not.toContain(model.id)
+      expect(await ctx.llm.resolveModelInfo('deepseek', model.id)).toMatchObject({ id: model.id })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('hides an unavailable model from selection while pinned calls and recovery retain its descriptor', async () => {
+    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const config = gateway(`${server.url}/v1`)
+    const ctx = await bootWithSettings(config)
+    try {
+      const call = { provider: 'acme-gateway', model: 'acme-large', messages: [createUserMessage({
+        content: [{ type: 'text' as const, text: 'continue after the tool result' }], source: { kind: 'test' as const },
+      })] }
+      const before = await ctx.llm.resolveModelInfo(call.provider, call.model)
+      await assemble(ctx, call)
+      await configurations.get(ctx)!.update(gateway(`${server.url}/v1`, {
+        models: [{ id: 'acme-large', name: 'Acme Large', contextWindow: 65_536, maxTokens: 4096, selectable: false }],
+      }))
+      expect(await ctx.llm.listModels(call.provider)).toEqual([])
+      expect(await ctx.llm.resolveModelInfo(call.provider, call.model)).toEqual(before)
+      const continued = await assemble(ctx, call)
+      expect(continued.finish).toEqual({ kind: 'stop' })
+      expect(server.requests).toEqual([
+        expect.objectContaining({ model: 'acme-large' }), expect.objectContaining({ model: 'acme-large' }),
+      ])
+      await configurations.get(ctx)!.update(config)
+      expect((await ctx.llm.listModels(call.provider)).map(model => model.id)).toEqual(['acme-large'])
+      expect(await ctx.llm.resolveModelInfo(call.provider, call.model)).toEqual(before)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('serves a route pi-ai has never heard of from its own declaration', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = await harness(gateway(`${server.url}/v1`))
@@ -535,6 +576,31 @@ describe('catalog routes with per-model configuration', () => {
     expect((await ctx.llm.resolveModelInfo('deepseek', catalogModel.id)).defaultMaxTokens).toBe(4096)
   })
 
+  it('keeps a declared output capability separate from request defaults and preserves the model effort default', async () => {
+    const server = await mockServer([])
+    const ctx = await harness({
+      providers: {
+        'acme-gateway': {
+          api: 'openai-completions',
+          baseURL: server.url,
+          models: [{
+            id: 'acme-reasoner',
+            contextWindow: 1_048_576,
+            outputMaxTokens: 393_216,
+            reasoningEfforts: { off: null, low: 'low', high: 'high' },
+            defaultReasoningEffort: 'high',
+          }],
+        },
+      },
+    })
+
+    const info = await ctx.llm.resolveModelInfo('acme-gateway', 'acme-reasoner')
+    expect(info.context).toEqual({ contextWindow: 1_048_576 })
+    expect(info.maxOutputTokens).toBe(393_216)
+    expect(info.defaultMaxTokens).toBeUndefined()
+    expect(info.reasoning?.defaultEffort).toBe(ReasoningEffortId('high'))
+  })
+
   it('adds a model the installed catalog does not describe to a catalog route', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = await harness({
@@ -766,6 +832,14 @@ describe('per-model reasoning efforts', () => {
     expect(declare({ off: 'none' })).toThrow(/offers no level beyond "off"/)
     expect(declare({ high: null })).toThrow(/only "off" may leave it empty/)
     expect(declare({ high: '' })).toThrow(/must not be an empty string/)
+  })
+
+  it('rejects a per-model default effort that the declared model does not support', () => {
+    expect(() => resolveProfiles(declared([{
+      id: 'acme-think',
+      reasoningEfforts: { low: 'low' },
+      defaultReasoningEffort: 'high',
+    }]))).toThrow(/defaultReasoningEffort.*not supported/)
   })
 })
 

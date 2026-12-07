@@ -1,5 +1,5 @@
 diff --git a/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css b/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
-index 3aa0a9d1f9..6054b3e744 100644
+index 59b93acc1fe..61f196f4375 100644
 --- a/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
 +++ b/vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css
 @@ -1,5 +1,6 @@
@@ -9,11 +9,10 @@ index 3aa0a9d1f9..6054b3e744 100644
    display: flex;
    flex-direction: column;
    height: 100%;
-@@ -7,6 +8,70 @@
-   background: var(--dsw-alias-bg-base);
+@@ -14,6 +15,70 @@
+   isolation: isolate;
  }
--
-+
+ 
 +/* Decorative layers stay above the base paint but below conversation content
 +   and hit targets. Pseudo-elements add no DOM or AT noise. */
 +.root::before,

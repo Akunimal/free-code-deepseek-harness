@@ -12,6 +12,9 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
 import type { Config } from './index.ts'
 
+/** A transport may expose a diagnostic stderr stream for its child process. */
+export type McpTransport = Transport & { stderr?: NodeJS.ReadableStream | null }
+
 /**
  * The subprocess seam's scrubbed parent env (credential-shaped and stale
  * `DSH_*` names dropped), plus the spec's explicit env. The MCP SDK owns the
@@ -30,7 +33,7 @@ function buildChildEnv(extra: Record<string, string>): Record<string, string> {
  * @param authProvider - optional passive OAuth token and refresh callbacks.
  * @returns an unstarted MCP transport (stdio or Streamable HTTP).
  */
-export function createTransport(config: Config, fetch?: FetchLike, authProvider?: AuthProvider): Transport {
+export function createTransport(config: Config, fetch?: FetchLike, authProvider?: AuthProvider): McpTransport {
   switch (config.transport) {
     case 'stdio':
       return new StdioClientTransport({
@@ -38,13 +41,16 @@ export function createTransport(config: Config, fetch?: FetchLike, authProvider?
         args: config.args,
         env: buildChildEnv(config.env),
         cwd: config.cwd,
-      })
+        // Keep MCP diagnostics out of the Electron console and available to
+        // the host's bounded structured logger instead.
+        stderr: 'pipe',
+      }) as McpTransport
     case 'streamable-http':
       return new StreamableHTTPClientTransport(
         new URL(config.url),
         { requestInit: { headers: config.headers }, ...fetch === undefined ? {} : { fetch },
           ...authProvider === undefined ? {} : { authProvider, onInsufficientScope: 'throw' },
         },
-      )
+      ) as McpTransport
   }
 }

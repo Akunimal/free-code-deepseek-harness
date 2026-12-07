@@ -1,8 +1,8 @@
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
-index 77125f63b4ca66da270d217427c52722ddf54eba..caeaa61fa94e15c2f4bf7847f9b943d4648182f1 100644
+index a7f6acb717f..42f3c34c5dc 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
-@@ -93,6 +93,7 @@ export class ModelDirectoryResolver extends Service {
+@@ -101,6 +101,7 @@ export class ModelDirectoryResolver extends Service {
      const blocks = this.ctx.conversation.blocks
      const blockStore = blocks.storeFor(sessionId)
      let ownedBlock: ComposerBlock | undefined
@@ -10,7 +10,7 @@ index 77125f63b4ca66da270d217427c52722ddf54eba..caeaa61fa94e15c2f4bf7847f9b943d4
      const syncComposerBlock = (): void => {
        // These model RPCs and the composer block belong only to ordinary
        // sessions, not addressed subagent views.
-@@ -118,9 +119,11 @@ export class ModelDirectoryResolver extends Service {
+@@ -126,9 +127,11 @@ export class ModelDirectoryResolver extends Service {
        if (reason === null) {
          if (ownedBlock !== undefined && currentBlock === ownedBlock) {
            ownedBlock = undefined
@@ -22,7 +22,7 @@ index 77125f63b4ca66da270d217427c52722ddf54eba..caeaa61fa94e15c2f4bf7847f9b943d4
          }
          return
        }
-@@ -129,10 +132,14 @@ export class ModelDirectoryResolver extends Service {
+@@ -137,10 +140,14 @@ export class ModelDirectoryResolver extends Service {
          // Another feature owns the more specific block; never clear or
          // overwrite it. The block-store subscription retries when it changes.
          ownedBlock = undefined
@@ -40,10 +40,10 @@ index 77125f63b4ca66da270d217427c52722ddf54eba..caeaa61fa94e15c2f4bf7847f9b943d4
      }
      const unsubscribeDirectory = directory.store.subscribe(syncComposerBlock)
 diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
-index 6ccff9a9c6ba17e62500e1b904ef7132303e08e1..1cee87364eca8ebe3ca7d0e721d6886a02236b96 100644
+index be6f92a4fa1..1d252c758c4 100644
 --- a/vendor/deepseek-harness/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-model-selection/tests/browser-plugin.client.spec.ts
-@@ -521,6 +521,26 @@ describe('ui-model-selection dual entry', () => {
+@@ -580,6 +580,26 @@ describe('ui-model-selection dual entry', () => {
      expect(b.calls.select).toBe(0)
    })
  

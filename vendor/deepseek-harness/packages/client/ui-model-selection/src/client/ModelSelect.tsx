@@ -65,6 +65,26 @@ const EFFORT_PANE: DrilledPane = { kind: 'effort' }
 // disabled give poor results, so the seat offers it only as the model's default.
 const OFF_HIDDEN_PROVIDERS: ReadonlySet<string> = new Set(['deepseek-account', 'deepseek-official'])
 
+interface ShellCatalogRefreshState {
+  revision: number
+  status: 'idle' | 'loading'
+  startedAt: number | null
+}
+
+interface ShellCatalogRefreshBridge {
+  getRefreshState(): Promise<ShellCatalogRefreshState>
+  onRefreshState(callback: (state: ShellCatalogRefreshState) => void): () => void
+}
+
+function shellCatalogRefreshBridge(): ShellCatalogRefreshBridge | undefined {
+  if (typeof window === 'undefined') return undefined
+  const bridge = (window as unknown as { freecode?: { models?: ShellCatalogRefreshBridge } })
+    .freecode?.models
+  return typeof bridge?.getRefreshState === 'function' && typeof bridge.onRefreshState === 'function'
+    ? bridge
+    : undefined
+}
+
 /** One dynamic effort row; undefined means preserve the provider default. */
 interface EffortChoice {
   key: string
@@ -72,6 +92,17 @@ interface EffortChoice {
   label: string
 }
 
+function formatContextCapacity(tokens: number): string {
+  if (tokens >= 1_000_000) return `${Math.round(tokens / 1_000_000)}M`
+  if (tokens >= 1024) return `${Math.round(tokens / 1024)}K`
+  return String(tokens)
+}
+
+function formatOutputCapacity(tokens: number): string {
+  if (tokens >= 1_000_000) return `${Math.round(tokens / 1_000_000)}M`
+  if (tokens >= 1000) return `${Math.round(tokens / 1000)}K`
+  return String(tokens)
+}
 /**
  * Render the composer model seat.
  * @param props - owner share (locked) + injected face (shared directory
@@ -94,6 +125,7 @@ export function ModelSelect(
   const [query, setQuery] = useState('')
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null)
   const [selectionFocus, setSelectionFocus] = useState(false)
+  const [shellCatalogRefreshing, setShellCatalogRefreshing] = useState(false)
   // The in-menu error strip serves catalog loads (its Retry re-runs the
   // load); a rejected SELECTION announces through the transient toast
   // instead, so the strip renders only while the latest failure-capable
@@ -111,6 +143,24 @@ export function ModelSelect(
   const anchorStyle: CSSProperties & Record<'--dsh-model-anchor', string> = {
     '--dsh-model-anchor': `--dsh-model-${id.replace(/[^\w-]/g, '')}`,
   }
+
+  useEffect(() => {
+    const bridge = shellCatalogRefreshBridge()
+    if (bridge === undefined) return
+    let alive = true
+    let latestRevision = -1
+    const apply = (snapshot: ShellCatalogRefreshState): void => {
+      if (!alive || !Number.isInteger(snapshot.revision) || snapshot.revision <= latestRevision) return
+      latestRevision = snapshot.revision
+      setShellCatalogRefreshing(snapshot.status === 'loading')
+    }
+    const unsubscribe = bridge.onRefreshState(apply)
+    void bridge.getRefreshState().then(apply).catch(() => undefined)
+    return () => {
+      alive = false
+      unsubscribe()
+    }
+  }, [])
 
   const accountProviderName = t('provider.account')
   const groups = useMemo(() => orderModelProviders(state.groups).map(group => ({
@@ -150,6 +200,7 @@ export function ModelSelect(
     : choices.findIndex(c => c.selection.provider === state.current?.provider && c.selection.model === state.current.model)
   const currentChoice = choices[selectedIndex]
   const reasoning = currentChoice?.model.reasoning
+  const thinkingToggle = reasoning?.control === 'toggle'
   const effectiveEffort = state.current?.reasoningEffort ?? reasoning?.defaultEffort
   const effortLabel = currentChoice === undefined
     ? undefined
@@ -177,6 +228,7 @@ export function ModelSelect(
   }, [reasoning, hidesOff, t])
   const { pending } = state
   const busy = pending !== null
+  const catalogRefreshing = shellCatalogRefreshing || state.status === 'loading'
 
   const reload = (): void => {
     lastActionRef.current = 'load'
@@ -437,7 +489,14 @@ export function ModelSelect(
       closeAfterSelection()
       return
     }
-    submit(selection)
+    const modelDefault = choices.find(choice => choice.selection.provider === selection.provider
+      && choice.selection.model === selection.model)?.model.reasoning?.defaultEffort
+    submit({
+      ...selection,
+      ...selection.reasoningEffort === undefined && modelDefault !== undefined
+        ? { reasoningEffort: modelDefault }
+        : {},
+    })
   }
 
   const chooseEffort = (effort: string | undefined): void => {
@@ -455,18 +514,24 @@ export function ModelSelect(
   }
 
   const waiting = currentChoice === undefined && state.status === 'loading'
-  const modelLabel = waiting
-    ? t('trigger.loading')
-    : currentChoice?.model.name
-      ?? t('trigger.fallback')
+  // No free model to show yet: say so instead of a generic label or empty list.
+  const loadingFree = choices.length === 0 && catalogRefreshing
+  // The trigger already carries the loading label and spinner for this state.
+  const showRefreshStatus = catalogRefreshing && !loadingFree
+  const modelLabel = loadingFree
+    ? t('status.freeModelsLoading')
+    : waiting
+      ? t('trigger.loading')
+      : currentChoice?.model.name
+        ?? t('trigger.fallback')
   const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
-  const triggerAria = waiting
-    ? t('trigger.loading')
+  const triggerAria = waiting || loadingFree
+    ? modelLabel
     : currentChoice === undefined
       ? t('trigger.selectAria')
       : effortLabel === undefined
         ? t('trigger.aria', { model: modelLabel })
-        : t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
+        : t(thinkingToggle ? 'trigger.ariaThinking' : 'trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
   const renderModelLabel = (
     provider: ModelLabelOwner['provider'], model: ModelLabelOwner['model'],
     placement: ModelLabelOwner['placement'], selected: boolean,
@@ -522,6 +587,7 @@ export function ModelSelect(
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? `${id}-menu` : undefined}
+        aria-describedby={showRefreshStatus ? `${id}-catalog-refresh-status` : undefined}
         title={triggerLabel}
         aria-busy={busy}
         data-selection-focus={selectionFocus ? '' : undefined}
@@ -535,7 +601,9 @@ export function ModelSelect(
           }
         }}
       >
-        <IconDataOutlineRegular className={css.triggerIcon} size={16} />
+        {loadingFree
+          ? <span className={css.catalogRefreshSpinner} aria-hidden="true" />
+          : <IconDataOutlineRegular className={css.triggerIcon} size={16} />}
         <span className={css.triggerLabel}>
           {currentChoice === undefined ? modelLabel : renderModelLabel(currentChoice.group.provider, currentChoice.model, 'trigger', true)}
         </span>
@@ -544,6 +612,18 @@ export function ModelSelect(
           ? <StateDot state="ongoing" />
           : <IconChevronDownOutlineRegular className={clsx(css.chevron, open && css.chevronOpen)} />}
       </button>
+      {showRefreshStatus && (
+        <span
+          id={`${id}-catalog-refresh-status`}
+          className={css.catalogRefreshStatus}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <span className={css.catalogRefreshSpinner} aria-hidden="true" />
+          {t('status.catalogRefreshing')}
+        </span>
+      )}
 
       {/* Portaled to the application document's body so the sidebar and
           column overflow clips cannot crop the card; synthetic events still
@@ -558,7 +638,7 @@ export function ModelSelect(
           style={anchorStyle}
           // A detail pane holds plugin controls and prose, not menu items.
           role={pane.kind === 'model' || pane.kind === 'detail' ? 'group' : 'menu'}
-          aria-label={pane.kind === 'detail' ? pane.pane.title : t('menu.aria')}
+          aria-label={pane.kind === 'detail' ? pane.pane.title : t(thinkingToggle ? 'menu.ariaThinking' : 'menu.aria')}
           aria-busy={state.status === 'loading' || busy}
         >
           {pane.kind === 'root' && (
@@ -572,7 +652,7 @@ export function ModelSelect(
               </button>
               {reasoning !== undefined && (
                 <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { drill(EFFORT_PANE) }}>
-                  <span className={css.cellLabel}>{t('menu.effort')}</span>
+                  <span className={css.cellLabel}>{t(thinkingToggle ? 'menu.thinking' : 'menu.effort')}</span>
                   <span className={css.cellValue}>{effortLabel}</span>
                   <IconChevronRightOutlineRegular className={css.cellChevron} />
                 </button>
@@ -641,6 +721,14 @@ export function ModelSelect(
                       {group.models.map((model) => {
                         const index = modelIndex++
                         const selected = state.current?.provider === group.id && state.current.model === model.id
+                        const capacity = [
+                          model.contextWindow === undefined
+                            ? undefined
+                            : t('capacity.context', { tokens: formatContextCapacity(model.contextWindow) }),
+                          model.maxOutputTokens === undefined
+                            ? undefined
+                            : t('capacity.output', { tokens: formatOutputCapacity(model.maxOutputTokens) }),
+                        ].filter((label): label is string => label !== undefined).join(' · ')
                         return (
                           <button
                             ref={itemRef()}
@@ -659,12 +747,13 @@ export function ModelSelect(
                               else itemRefs.current[index]?.focus()
                             }}
                             key={model.id}
-                            title={model.name}
+                            title={capacity.length === 0 ? model.name : `${model.name} · ${capacity}`}
                             disabled={busy}
                             onClick={() => { choose({ provider: group.id, model: model.id }) }}
                           >
                             <span className={css.optionCopy}>
                               <span className={css.modelName}>{renderModelLabel(group.provider, model, 'option', selected)}</span>
+                              {capacity.length > 0 && <span className={css.modelCapacity}>{capacity}</span>}
                             </span>
                             <span className={css.check}>
                               {pending?.provider === group.id && pending.model === model.id
@@ -678,7 +767,13 @@ export function ModelSelect(
                   )
                 })}
               </div>
-              {state.status === 'ready' && filteredGroups.length === 0 && (
+              {loadingFree && (
+                <div className={css.loading} role="status" aria-live="polite">
+                  <span className={css.catalogRefreshSpinner} aria-hidden="true" />
+                  {t('status.freeModelsLoading')}
+                </div>
+              )}
+              {state.status === 'ready' && filteredGroups.length === 0 && !loadingFree && (
                 <div className={css.empty} role="status">{t(choices.length === 0 ? 'empty.models' : 'search.empty')}</div>
               )}
             </>

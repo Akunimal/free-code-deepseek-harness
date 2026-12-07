@@ -21,17 +21,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { assertNever, deepEqualJson, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ServerContext } from './server-context.ts'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
-import { withDeadline } from './deadline.ts'
-import {
-  eventStreamRefused, McpAuthorizationRequired, McpLocalError, mcpRequestError, McpToolError, oauthFailure, sessionRejected,
-} from './diagnostic.ts'
-import type { McpOAuthCredentials, McpOAuthGrant } from './oauth-credentials.ts'
-import type { McpStatusCell } from './status.ts'
-import type { McpCloseResult } from './types.ts'
-import { McpGeneration } from './generation.ts'
-import { McpTemplateBinding } from './credentials.ts'
-import { MissingTemplateValue } from './templates.ts'
-import { McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
+import { createProjectActivationState, McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
 import { McpToolLoader } from './tool-loading.ts'
 import type { McpToolSend, ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
@@ -143,10 +133,30 @@ export function startConnection(
   ctx: Context, config: Config, policy: ResolvedReconnectPolicy, status: McpStatusCell, oauth?: McpOAuthCredentials,
 ): ConnectionHandle {
   const label = `mcp-client(${config.serverName})`
+  /** Publish a bounded, opt-in status record for the FreeCode desktop shell. */
+  const publishHostStatus = (
+    state: 'ready' | 'degraded' | 'failed',
+    toolCount: number,
+    error?: string,
+  ): void => {
+    if (process.env.FREECODE_MCP_STATUS_STREAM !== 'stderr') return
+    const record = {
+      serverId: config.serverName,
+      state,
+      toolCount: Math.max(0, Math.min(toolCount, 10_000)),
+      ...error === undefined ? {} : { error: error.slice(0, 1_024) },
+    }
+    try {
+      process.stderr.write(`freecode-mcp-status ${JSON.stringify(record)}\n`)
+    } catch {
+      // A closing Electron pipe must never turn MCP cleanup into a crash.
+    }
+  }
   const binding = new McpTemplateBinding(ctx, config)
   const diagnostic = (error: unknown, operation: string): string => binding.diagnostic(error, operation)
   const lifetime = new AbortController()
   const readiness = Promise.withResolvers<ConnectionOutcome>()
+  const projectActivationState = config.projectActivation === undefined ? undefined : createProjectActivationState()
   const loader = config.toolLoading === 'on-demand'
     ? new McpToolLoader(ctx, config.serverName, config.catalogDescriptionMaxLength, status)
     : undefined
@@ -240,6 +250,8 @@ export function startConnection(
           ...binding.redacting ? { redact: (text: string) => binding.redact(text) } : {},
           ...loader === undefined ? {} : { loader },
           registrar: status,
+          ...(config.projectActivation === undefined ? {} : { projectActivation: config.projectActivation }),
+          ...(projectActivationState === undefined ? {} : { projectActivationState }),
         }, disposers, () => isCurrent(record))
       })
     })
@@ -255,6 +267,7 @@ export function startConnection(
         : 'connection failed and reconnect is disabled — no tools were registered; reload the plugin or restart the Host to connect'
       status.update({ state: 'failed', reason: 'reconnect-disabled', lastError: error })
       ctx.logger.error(`${label}: ${message}`)
+      publishHostStatus('failed', 0, message)
       return
     }
     if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
@@ -263,6 +276,7 @@ export function startConnection(
       syncChain = syncChain.then(clearTools)
       status.update({ state: 'failed', reason: 'gave-up', lastError: error })
       ctx.logger.error(`${label}: giving up after ${policy.maxAttempts} consecutive failed reconnect attempts — tools unregistered; reload the plugin or restart the Host to reconnect`)
+      publishHostStatus('failed', 0, `giving up after ${policy.maxAttempts} consecutive failed reconnect attempts`)
       return
     }
     const delayMs = Math.min(policy.maxDelayMs, policy.initialDelayMs * 2 ** (failedAttempts - 1))
@@ -270,6 +284,7 @@ export function startConnection(
     ctx.logger.warn(`${label}: ${action} in ${delayMs}ms (attempt ${failedAttempts}/${policy.maxAttempts})`)
     status.update({ state: 'reconnecting', attempt: failedAttempts, maxAttempts: policy.maxAttempts,
       nextRetryAtMs: Date.now() + delayMs, lastError: error })
+    publishHostStatus('degraded', 0, action)
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined
       // Only a generation whose session expired stays current during the delay.
@@ -431,6 +446,7 @@ export function startConnection(
         // An expired generation stays `reconnecting`: calls the server rejected wait for the next `connected`.
         if (isCurrent(record) && record.expired === undefined && record.connectedAt !== undefined) {
           status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
+          publishHostStatus('ready', loader?.size ?? disposers.size)
         }
       } catch (error) {
         if (error instanceof McpToolRegistrationError) lost(record, diagnostic(error, 'tool synchronization'))
@@ -467,6 +483,7 @@ export function startConnection(
       serverInstructions = instructions
       record.connectedAt = Date.now()
       status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
+      publishHostStatus('ready', loader?.size ?? disposers.size)
       readiness.resolve({})
       if (failedAttempts > 0) ctx.logger.info(`${label}: reconnected and re-synced tools (attempt ${failedAttempts}/${policy.maxAttempts})`)
     } catch (error) {

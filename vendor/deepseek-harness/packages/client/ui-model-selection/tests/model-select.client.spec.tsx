@@ -9,7 +9,7 @@ import type { ComponentProps } from 'react'
 import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
 import { ModelSelect } from '../src/client/ModelSelect.tsx'
-import { en, zh } from '../src/client/locales.ts'
+import { en, es, zh } from '../src/client/locales.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createDocumentPortal } from '@deepseek-ai/dsh-client-ui-renderer/src/client/document-portal.tsx'
@@ -210,7 +210,116 @@ describe('ModelSelect catalog badges', () => {
   })
 })
 
+describe('shell catalog refresh feedback', () => {
+  it('shows a localized progress status, ignores a stale snapshot, and clears on completion', async () => {
+    type RefreshSnapshot = { revision: number; status: 'idle' | 'loading'; startedAt: number | null }
+    let resolveSnapshot!: (snapshot: RefreshSnapshot) => void
+    let publish: ((snapshot: RefreshSnapshot) => void) | undefined
+    const unsubscribe = vi.fn()
+    const snapshot = new Promise<RefreshSnapshot>(resolve => { resolveSnapshot = resolve })
+    const bridge = {
+      getRefreshState: vi.fn(() => snapshot),
+      onRefreshState: vi.fn((callback: (value: RefreshSnapshot) => void) => {
+        publish = callback
+        return unsubscribe
+      }),
+    }
+    const previous = Object.getOwnPropertyDescriptor(window, 'freecode')
+    Object.defineProperty(window, 'freecode', { configurable: true, value: { models: bridge } })
+    onTestFinished(() => {
+      if (previous === undefined) Reflect.deleteProperty(window, 'freecode')
+      else Object.defineProperty(window, 'freecode', previous)
+    })
+    const esT: ComponentProps<typeof ModelSelect>['t'] = (key, params) => {
+      const template = (es as Record<string, string>)[key] ?? key
+      return params === undefined
+        ? template
+        : template.replace(/\{(\w+)\}/g, (match, name: string) => name in params ? String(params[name]) : match)
+    }
+
+    const { unmount } = render(<ModelSelect
+      locked={false}
+      available
+      directory={createSnapshotStore(state())}
+      load={vi.fn()}
+      select={vi.fn().mockResolvedValue({ ok: true, value: undefined })}
+      t={esT}
+    />)
+
+    await waitFor(() => {
+      expect(bridge.getRefreshState).toHaveBeenCalledOnce()
+      expect(bridge.onRefreshState).toHaveBeenCalledOnce()
+    })
+    act(() => publish?.({ revision: 2, status: 'loading', startedAt: 100 }))
+    await act(async () => {
+      resolveSnapshot({ revision: 1, status: 'idle', startedAt: null })
+      await snapshot
+    })
+
+    const progress = screen.getByRole('status')
+    expect(progress.textContent).toContain('Actualizando catálogo')
+    expect(progress.getAttribute('aria-live')).toBe('polite')
+    const trigger = screen.getByRole('button', { name: /DeepSeek-V4-Flash/ })
+    expect(trigger.getAttribute('aria-describedby')).toBe(progress.id)
+
+    act(() => publish?.({ revision: 3, status: 'idle', startedAt: null }))
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(trigger.getAttribute('aria-describedby')).toBeNull()
+    unmount()
+    expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+})
+
 describe('ModelSelect reasoning effort', () => {
+  it('shows per-model context/output capacity and uses that model\'s default effort on switch', async () => {
+    const currentModel = {
+      id: 'deepseek-v4-flash',
+      name: 'DeepSeek-V4-Flash',
+      contextWindow: 1_048_576,
+      maxOutputTokens: 393_216,
+      reasoning: {
+        efforts: [
+          { id: 'off', name: 'Off' },
+          { id: 'low', name: 'Low' },
+          { id: 'medium', name: 'Medium' },
+          { id: 'high', name: 'High' },
+          { id: 'max', name: 'Max' },
+        ],
+        defaultEffort: 'high',
+      },
+    }
+    const nextModel = {
+      id: 'deepseek-v4-pro',
+      name: 'DeepSeek-V4-Pro',
+      contextWindow: 524_288,
+      maxOutputTokens: 196_608,
+      reasoning: {
+        efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+        defaultEffort: 'low',
+      },
+    }
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      current: { provider: 'deepseek-free', model: 'deepseek-v4-flash', reasoningEffort: 'high' },
+      groups: [{ id: 'deepseek-free', name: 'DeepSeek', models: [currentModel, nextModel] }],
+    }))
+    const select = vi.fn(async (_selection: ModelSelection) => ({ ok: true as const, value: undefined }))
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+
+    fireEvent.click(screen.getByRole('button', { name: /DeepSeek-V4-Flash/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    expect(screen.getByRole('menuitemradio', { name: /DeepSeek-V4-Flash.*1M.*393K/ })).toBeTruthy()
+    const next = screen.getByRole('menuitemradio', { name: /DeepSeek-V4-Pro.*512K.*197K/ })
+    fireEvent.click(next)
+    await waitFor(() => expect(select).toHaveBeenCalledWith({
+      provider: 'deepseek-free', model: 'deepseek-v4-pro', reasoningEffort: 'low',
+    }))
+
+    fireEvent.click(screen.getByRole('button', { name: /DeepSeek-V4-Flash/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /推理等级/ }))
+    expect(screen.getAllByRole('menuitemradio').map(item => item.textContent))
+      .toEqual(['Off', 'Low', 'Medium', 'High', 'Max'])
+  })
+
   it('renders effort names without descriptions and submits the effort as part of the session selection', async () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state())
     const select = vi.fn(async (selection: ModelSelection) => {
@@ -245,6 +354,41 @@ describe('ModelSelect reasoning effort', () => {
       expect(trigger.getAttribute('aria-label')).toBe('选择模型，当前 DeepSeek-V4-Flash，推理等级 Max')
       expect(document.activeElement).toBe(trigger)
     })
+  })
+
+  it('labels a binary thinking model as Thinking instead of exposing an effort control', () => {
+    const directory = createSnapshotStore(state({
+      groups: [{
+        id: 'mimo',
+        name: 'MiMo',
+        models: [{
+          id: 'mimo-v2.5',
+          name: 'MiMo-V2.5',
+          reasoning: {
+            control: 'toggle',
+            efforts: [{ id: 'off', name: 'Off' }, { id: 'high', name: 'On' }],
+            defaultEffort: 'high',
+          },
+        }],
+      }],
+      current: { provider: 'mimo', model: 'mimo-v2.5', reasoningEffort: 'high' },
+    }))
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={vi.fn().mockResolvedValue(true)}
+      t={t}
+    />)
+
+    const trigger = screen.getByRole('button', {
+      name: '选择模型，当前 MiMo-V2.5，思考模式 On',
+    })
+    fireEvent.click(trigger)
+    expect(screen.getByRole('menu', { name: '模型与思考模式' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /思考模式/ })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: /推理等级/ })).toBeNull()
   })
 
   it('offers provider default only when the adapter does not configure a model default', () => {
@@ -397,8 +541,9 @@ describe('ModelSelect reasoning effort', () => {
       t={t}
     />)
 
-    expect(screen.getByRole('button', { name: '正在加载模型…' }).textContent)
-      .toContain('正在加载模型…')
+    // No model is known yet, so the trigger names the free models as loading.
+    expect(screen.getByRole('button', { name: '正在加载免费模型…' }).textContent)
+      .toContain('正在加载免费模型…')
     directory.set(state())
     await waitFor(() => {
       expect(screen.getByRole('button', {
@@ -847,6 +992,20 @@ describe('ModelSelect keyboard walk', () => {
     expect(rows.every(row => row.getAttribute('aria-checked') === 'false')).toBe(true)
     expect(screen.queryByRole('searchbox')).toBeNull()
     expect(document.activeElement).toBe(rows[0])
+  })
+})
+
+describe('ModelSelect free model loading', () => {
+  it('names the free models as loading in the trigger and the open menu until one is verified', () => {
+    const loading = zh['status.freeModelsLoading']
+    const directory = createSnapshotStore(state({ groups: [], status: 'loading' }))
+    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: loading }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
+    expect(screen.getByRole('status').textContent).toBe(loading)
+    expect(screen.queryByText(zh['empty.models'])).toBeNull()
+    act(() => { directory.set(state({ groups: modelGroups(1), status: 'ready' })) })
+    expect(screen.queryByText(loading)).toBeNull()
   })
 })
 

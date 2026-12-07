@@ -255,6 +255,12 @@ export interface ResolvedPiAiProviderProfile
    * own, so a catalog capability must not appear here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /** Advertised or explicitly configured output capability by model id. */
+  modelOutputMaxTokens: ReadonlyMap<string, number>
+  /** Per-model reasoning defaults; route-level `reasoning` remains the fallback. */
+  modelDefaultReasoningEfforts: ReadonlyMap<string, ModelThinkingLevel>
+  /** Configured models hidden from discovery; pinned calls still resolve their descriptors. */
+  hiddenModelIds: ReadonlySet<string>
 }
 
 /** Plugin configuration: the provider routes this instance owns. */
@@ -355,8 +361,10 @@ const reasoningEfforts = z.dict(
 /** The fields a `models` entry and a `modelOverrides` value share; only the id's home differs. */
 const modelFields = {
   name: z.string(),
+  selectable: z.union([z.const(false), z.const(true)]),
   contextWindow: z.number().step(1).min(1),
   maxTokens: z.number().step(1).min(1),
+  outputMaxTokens: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
   // No explicit default, unlike the route's `defaultInput`: schemastery
   // materializes `[]` for an absent array, and resolution reads that as "no
   // answer here" so the catalog entry below still applies.
@@ -365,6 +373,7 @@ const modelFields = {
   // `{}`, and absent must stay distinguishable — it means "inherit the
   // installed catalog's capability", while `false` disables reasoning.
   reasoningEfforts: z.union([z.const(false), reasoningEfforts]),
+  defaultReasoningEffort: z.union(THINKING_LEVELS),
   compat: compatProfile,
 }
 
@@ -610,6 +619,12 @@ export function resolveProfiles(
       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
       configuredMaxTokens: catalog?.configuredMaxTokens ?? new Map(),
+      modelOutputMaxTokens: catalog?.modelOutputMaxTokens ?? new Map(),
+      modelDefaultReasoningEfforts: catalog?.modelDefaultReasoningEfforts ?? new Map(),
+      hiddenModelIds: new Set([
+        ...(source.models ?? []).filter(model => model.selectable === false).map(model => model.id),
+        ...Object.entries(source.modelOverrides ?? {}).filter(([, model]) => model.selectable === false).map(([id]) => id),
+      ]),
       modelErrors: catalog?.modelErrors ?? new Map(),
       ...piProvider === undefined ? {} : { piProvider },
       ...catalogError === undefined ? {} : { catalogError },

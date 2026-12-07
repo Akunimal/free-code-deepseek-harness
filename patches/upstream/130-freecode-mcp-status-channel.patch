@@ -1,34 +1,28 @@
 diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
-index 074d90a12e..79f7712061 100644
+index 902a3acb9ff..822236eeec6 100644
 --- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
 +++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/connection.ts
-@@ -210,6 +210,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-       client = undefined
-       closeClient = undefined
-       ctx.logger.error(`${label}: failed generation could not confirm transport closure — reconnect stopped to avoid overlapping server processes; reload the plugin or restart the Host to retry`)
-+      publishHostStatus('failed', 0, 'transport closure could not be confirmed')
-       return
-     }
-     generationDown(generation)
-@@ -234,6 +235,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-         ? 'connection lost and reconnect is disabled — registered tools will fail until an HMR reload or Host restart'
+@@ -267,6 +267,7 @@ export function startConnection(
          : 'connection failed and reconnect is disabled — no tools were registered; reload the plugin or restart the Host to connect'
+       status.update({ state: 'failed', reason: 'reconnect-disabled', lastError: error })
        ctx.logger.error(`${label}: ${message}`)
 +      publishHostStatus('failed', 0, message)
        return
      }
-     // A connection that stayed up past the stability window (= maxDelayMs, the
-@@ -250,11 +252,13 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
-         serverInstructions = ''
-       })
+     if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
+@@ -275,6 +276,7 @@ export function startConnection(
+       syncChain = syncChain.then(clearTools)
+       status.update({ state: 'failed', reason: 'gave-up', lastError: error })
        ctx.logger.error(`${label}: giving up after ${policy.maxAttempts} consecutive failed reconnect attempts — tools unregistered; reload the plugin or restart the Host to reconnect`)
 +      publishHostStatus('failed', 0, `giving up after ${policy.maxAttempts} consecutive failed reconnect attempts`)
        return
      }
      const delayMs = Math.min(policy.maxDelayMs, policy.initialDelayMs * 2 ** (failedAttempts - 1))
-     const action = lostEstablishedConnection ? 'connection lost; reconnecting' : 'connection failed; retrying'
+@@ -282,6 +284,7 @@ export function startConnection(
      ctx.logger.warn(`${label}: ${action} in ${delayMs}ms (attempt ${failedAttempts}/${policy.maxAttempts})`)
+     status.update({ state: 'reconnecting', attempt: failedAttempts, maxAttempts: policy.maxAttempts,
+       nextRetryAtMs: Date.now() + delayMs, lastError: error })
 +    publishHostStatus('degraded', 0, action)
      reconnectTimer = setTimeout(() => {
        reconnectTimer = undefined
-       settling = connectGeneration(false)
+       // Only a generation whose session expired stays current during the delay.

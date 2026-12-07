@@ -1,5 +1,5 @@
 diff --git a/vendor/deepseek-harness/packages/mcp/mcp-client/src/transport.ts b/vendor/deepseek-harness/packages/mcp/mcp-client/src/transport.ts
-index 52030772fe..d9e1ec2aee 100644
+index b34437a7334..349f8f86e4a 100644
 --- a/vendor/deepseek-harness/packages/mcp/mcp-client/src/transport.ts
 +++ b/vendor/deepseek-harness/packages/mcp/mcp-client/src/transport.ts
 @@ -12,6 +12,9 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -12,16 +12,16 @@ index 52030772fe..d9e1ec2aee 100644
  /**
   * The subprocess seam's scrubbed parent env (credential-shaped and stale
   * `DSH_*` names dropped), plus the spec's explicit env. The MCP SDK owns the
-@@ -28,7 +31,7 @@ function buildChildEnv(extra: Record<string, string>): Record<string, string> {
-  * @param config - Resolved plugin config discriminated on `transport`.
-  * @returns A connected-ready MCP Transport (stdio or Streamable HTTP).
+@@ -30,7 +33,7 @@ function buildChildEnv(extra: Record<string, string>): Record<string, string> {
+  * @param authProvider - optional passive OAuth token and refresh callbacks.
+  * @returns an unstarted MCP transport (stdio or Streamable HTTP).
   */
--export function createTransport(config: Config): Transport {
-+export function createTransport(config: Config): McpTransport {
+-export function createTransport(config: Config, fetch?: FetchLike, authProvider?: AuthProvider): Transport {
++export function createTransport(config: Config, fetch?: FetchLike, authProvider?: AuthProvider): McpTransport {
    switch (config.transport) {
      case 'stdio':
        return new StdioClientTransport({
-@@ -36,11 +39,14 @@ export function createTransport(config: Config): Transport {
+@@ -38,13 +41,16 @@ export function createTransport(config: Config, fetch?: FetchLike, authProvider?
          args: config.args,
          env: buildChildEnv(config.env),
          cwd: config.cwd,
@@ -33,7 +33,9 @@ index 52030772fe..d9e1ec2aee 100644
      case 'streamable-http':
        return new StreamableHTTPClientTransport(
          new URL(config.url),
-         { requestInit: { headers: config.headers } },
+         { requestInit: { headers: config.headers }, ...fetch === undefined ? {} : { fetch },
+           ...authProvider === undefined ? {} : { authProvider, onInsufficientScope: 'throw' },
+         },
 -      )
 +      ) as McpTransport
    }

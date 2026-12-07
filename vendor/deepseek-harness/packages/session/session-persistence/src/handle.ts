@@ -5,6 +5,8 @@
  */
 
 import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset, SessionSeedEventState } from '@deepseek-ai/dsh-session'
+import type { SessionHandleReadRecovery } from './recovery.ts'
+export type { SessionHandleReadRecovery } from './recovery.ts'
 
 /**
  * Log access granted by an open. `write` is read-write: the session's single

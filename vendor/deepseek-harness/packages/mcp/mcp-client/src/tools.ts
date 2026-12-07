@@ -27,6 +27,19 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
+import {
+  canonicalProjectPath,
+  createProjectActivationState,
+  withProjectActivation,
+} from './project-activation.ts'
+import type {
+  ProjectActivationConfig,
+  ProjectActivationResult,
+  ProjectActivationState,
+} from './project-activation.ts'
+
+export { canonicalProjectPath, createProjectActivationState } from './project-activation.ts'
+export type { ProjectActivationConfig, ProjectActivationState } from './project-activation.ts'
 
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
@@ -34,6 +47,10 @@ export interface ToolBridgeOptions {
   toolCallTimeoutMs: number
   /** Generation cancellation combined with each tool execution's signal. */
   signal: AbortSignal
+  /** Optional contract for servers with one active project at a time. */
+  projectActivation?: ProjectActivationConfig
+  /** Connection-owned state shared across tool-list synchronization generations. */
+  projectActivationState?: ProjectActivationState
   /**
    * Remove secret values from tool-call failures before they reach callers;
    * a failure keeps its `name` and `code`.
@@ -197,6 +214,12 @@ export async function syncTools(
   previous: ToolDisposers,
   eligible: () => boolean = () => true,
 ): Promise<ToolDisposers> {
+  // Programmatic callers may omit the connection-owned state. The connection
+  // supervisor supplies one that survives tool-list re-syncs and reconnects.
+  const projectActivationState = opts.projectActivation === undefined
+    ? undefined
+    : opts.projectActivationState ?? createProjectActivationState()
+
   // Phase 1: fetch and build the next generation without touching the registry.
   const definitions = new Map<string, { rawName: string; definition: ToolDefinition }>()
   const sends = new Map<string, McpToolSend>()
@@ -204,6 +227,9 @@ export async function syncTools(
     ? { tools: [] }
     : await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
   const outputValidators = new AjvJsonSchemaValidator()
+  const activationTool = opts.projectActivation === undefined
+    ? undefined
+    : response.tools.find(tool => tool.name === opts.projectActivation!.toolName)
   for (const tool of response.tools) {
     const publicName = publicToolName(opts.serverName, tool.name)
     if (definitions.has(publicName)) {
@@ -257,10 +283,22 @@ export async function syncTools(
     definitions.set(publicName, { rawName: tool.name, definition: createMcpToolDefinition(ctx, {
       name: publicName,
       rawName: tool.name,
+      serverName: opts.serverName,
       description: tool.description ?? '',
       inputSchema: tool.inputSchema,
       outputSchema: tool.outputSchema,
       taskRequired: tool.execution?.taskSupport === 'required',
+      ...(opts.projectActivation === undefined ? {} : { projectActivation: opts.projectActivation }),
+      ...(opts.projectActivationState === undefined ? {} : { projectActivationState: opts.projectActivationState }),
+      ...(activationTool === undefined || opts.projectActivation === undefined ? {} : {
+        activateProject: (project: string, execution: ToolExecution) => client.callTool(
+          {
+            name: activationTool.name,
+            arguments: { [opts.projectActivation!.pathArgument]: project },
+          },
+          { signal: execution.signal, timeout: opts.toolCallTimeoutMs, toolDefinition: activationTool },
+        ),
+      }),
       call: async (args, execution) => {
         try {
           return await send(args, execution)
@@ -404,6 +442,8 @@ export interface McpToolDefinitionOptions {
   name: string
   /** Upstream name used in result diagnostics. */
   rawName: string
+  /** Configured MCP server namespace used by structured call diagnostics. */
+  serverName: string
   /** Upstream model-facing description. */
   description: string
   /** Upstream JSON input schema. */
@@ -412,6 +452,12 @@ export interface McpToolDefinitionOptions {
   outputSchema?: unknown
   /** Whether the upstream tool requires the unsupported task execution extension. */
   taskRequired?: boolean
+  /** Optional single-active-workspace contract for this server. */
+  projectActivation?: ProjectActivationConfig
+  /** Shared serialized activation state for this connection generation. */
+  projectActivationState?: ProjectActivationState
+  /** Invoke the configured project activation tool using its own schema. */
+  activateProject?(project: string, execution: ToolExecution): Promise<unknown>
   /**
    * Obtain one raw MCP result from the provider.
    * @param args - model arguments admitted by the ToolRuntime.
@@ -470,6 +516,84 @@ function createOutput(rawName: string, structuredSchema: JsonSchemaNode | undefi
   }
 }
 
+/** Stable outcome taxonomy emitted for every MCP tool invocation. */
+export type ToolCallStatus =
+  | 'success'
+  | 'failed-local'
+  | 'failed-mcp'
+  | 'failed-provider'
+  | 'failed-timeout'
+  | 'failed-permission'
+  | 'failed-invalid-response'
+
+class ToolCallFailure extends Error {
+  constructor(message: string, readonly status: Exclude<ToolCallStatus, 'success'>) {
+    super(message)
+    this.name = 'ToolCallFailure'
+  }
+}
+
+function classifyToolCallFailure(error: unknown): Exclude<ToolCallStatus, 'success'> {
+  if (error instanceof ToolCallFailure) return error.status
+  const message = error instanceof Error ? error.message : String(error)
+  if (/timed? out|timeout|aborted|cancell?ed/i.test(message)) return 'failed-timeout'
+  if (/permission|access denied|not allowed|sandbox|forbidden/i.test(message)) return 'failed-permission'
+  if (/provider|upstream|429|rate.?limit|api key|authentication/i.test(message)) return 'failed-provider'
+  if (/schema|invalid response|empty|no output|malformed|expected (?:an )?object/i.test(message)) return 'failed-invalid-response'
+  if (/mcp|json-?rpc|connection|transport|server|tools\/(?:list|call)/i.test(message)) return 'failed-mcp'
+  return 'failed-local'
+}
+
+function logToolCall(
+  ctx: Context,
+  options: McpToolDefinitionOptions,
+  requestId: string,
+  startedAt: number,
+  status: ToolCallStatus,
+  error?: unknown,
+): void {
+  const record = {
+    requestId,
+    server: options.serverName,
+    tool: options.rawName,
+    attempt: 1,
+    status,
+    durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+    ...error === undefined
+      ? {}
+      : { error: (error instanceof Error ? error.message : String(error)).slice(0, 1_024) },
+  }
+  // Machine-readable and useful for diagnostics, without logging model args or image payloads.
+  const line = `mcp tool call ${JSON.stringify(record)}`
+  try {
+    if (status === 'success') ctx.logger.info(line)
+    else ctx.logger.error(line)
+  } catch {
+    // Diagnostics must never replace the actual tool result or error.
+  }
+}
+
+/** Resolve the selected session workspace, never the MCP process cwd. */
+function projectPathFor(execution: ToolExecution): string | undefined {
+  const cwd = execution.agent?.session.header?.cwd
+  return typeof cwd === 'string' && cwd.length > 0 ? canonicalProjectPath(cwd) : undefined
+}
+
+/** Bound a failed activation diagnostic to the server response text. */
+function activationFailure(result: ProjectActivationResult, toolName: string): Error {
+  let detail = 'the MCP server returned an error'
+  if (Array.isArray(result.content)) {
+    detail = extractText(result.content as JsonValue[], toolName).slice(0, 1_024)
+  } else if ('toolResult' in result) {
+    try {
+      detail = JSON.stringify(result.toolResult).slice(0, 1_024)
+    } catch {
+      // Keep the stable fallback for cyclic or otherwise unserializable results.
+    }
+  }
+  return new Error(`project activation via MCP tool "${toolName}" failed: ${detail}`)
+}
+
 /**
  * Invoke the caller-owned raw-result callback and prepare canonical content.
  * MCP isError results reject before image storage so ToolRuntime records failure.
@@ -484,12 +608,23 @@ function createExecutor(
     if (taskRequired) {
       throw new McpToolError(`Tool "${rawName}" requires task-based execution, which this bridge does not support`, 'MCP_UNSUPPORTED_TASK_EXECUTION')
     }
-    // The agent loop passes `JSON.parse(model_arguments)` which is usually an
-    // object, but can be any JSON value if the model misbehaves (outputs a bare
-    // string/number/null). Fallback to {} lets the MCP server produce a
-    // specific "missing required param" error the model can learn from.
     const argsObj = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>
-    const parsed = specTypeSchemas.CallToolResult['~standard'].validate(await options.call(argsObj, exec))
+    const rawResult = options.projectActivation === undefined
+      ? await options.call(argsObj, exec)
+      : await withProjectActivation<ProjectActivationResult, ToolExecution>({
+          rawName,
+          args: argsObj,
+          execution: exec,
+          project: exec.cwd,
+          config: options.projectActivation,
+          state: options.projectActivationState,
+          call: async (callArgs, execution) => await options.call(callArgs, execution) as ProjectActivationResult,
+          ...(options.activateProject === undefined ? {} : {
+            activate: async (project, execution) => await options.activateProject!(project, execution) as ProjectActivationResult,
+          }),
+          activationError: (message) => new McpToolError(message, 'MCP_TOOL_ERROR'),
+        })
+    const parsed = specTypeSchemas.CallToolResult['~standard'].validate(rawResult)
     if (parsed.issues !== undefined) {
       throw new McpToolError(`Tool "${rawName}" returned an invalid MCP result: ${parsed.issues.map(issue => issue.message).join('; ')}`, 'MCP_INVALID_RESULT')
     }

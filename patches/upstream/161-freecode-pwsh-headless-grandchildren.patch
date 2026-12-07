@@ -1,10 +1,8 @@
 diff --git a/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts b/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts
+index 9a76ab2134e..d57d9ac48ac 100644
 --- a/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts
 +++ b/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts
-@@ -44,10 +44,17 @@ export const ENV_OVERRIDES = {
-  * UTF-8 output pinning prepended to every command. The subprocess collector
-  * decodes output bytes as UTF-8, but Windows PowerShell 5.1 (the last-resort
-  * executable fallback) writes the console/OEM code page by default, which
+@@ -46,9 +46,16 @@ export const ENV_OVERRIDES = {
   * garbles non-ASCII output; pwsh 7 defaults to UTF-8 and is unaffected. The
   * statements ride on line 1 after `; ` separators so PowerShell error line
   * numbers stay accurate.
@@ -19,5 +17,6 @@ diff --git a/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts b/ve
  export const ENCODING_PREAMBLE =
 -  '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); '
 +  '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $OutputEncoding = [System.Text.UTF8Encoding]::new($false); $PSDefaultParameterValues["Start-Process:WindowStyle"]="Hidden"; '
-
-/** Default SIGTERM→SIGKILL grace period (the `graceMs` config). */
+ 
+ /** Default SIGTERM→SIGKILL grace period (the `graceMs` config). */
+ const DEFAULT_GRACE_MS = 3_000

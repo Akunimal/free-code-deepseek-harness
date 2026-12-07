@@ -1,8 +1,8 @@
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-models/src/client/index.ts b/vendor/deepseek-harness/packages/client/ui-settings-models/src/client/index.ts
-index 27ac1246af..736124c513 100644
+index 9030ba621df..d010ee7531c 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-models/src/client/index.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-models/src/client/index.ts
-@@ -152,7 +152,9 @@ export function apply(ctx: ClientContext): void {
+@@ -157,7 +157,9 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
      order: -100,
      inject: welcomeInjected,
    }, WelcomeNotice))

@@ -22,6 +22,7 @@ import { resolveReconnectPolicy, startConnection } from './connection.ts'
 import type { ReconnectConfig } from './connection.ts'
 import { hasOAuthWithAuthorizationHeader, StdioSchema, StreamableHttpSchema } from './config.ts'
 import type { ConfigInput } from './config.ts'
+import type { ProjectActivationConfig } from './project-activation.ts'
 import { registerServerContext } from './server-context.ts'
 import { registerStatusCell } from './status.ts'
 import { McpOAuthCredentials } from './oauth-credentials.ts'
@@ -42,6 +43,7 @@ export type * from './types.ts'
 export type { McpOAuthAuthorization } from './oauth.ts'
 export type { McpOAuthConfig, McpOAuthConfigInput } from './oauth-options.ts'
 export type { McpProbeOptions } from './probe.ts'
+export type { ProjectActivationConfig } from './project-activation.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'mcp-client'
@@ -94,6 +96,8 @@ export interface StdioConfig {
   toolLoading: 'eager' | 'on-demand'
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
   catalogDescriptionMaxLength: number
+  /** Optional automatic project activation contract for this MCP server. */
+  projectActivation?: ProjectActivationConfig
 }
 
 /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
@@ -130,6 +134,8 @@ export interface StreamableHttpConfig {
   toolLoading: 'eager' | 'on-demand'
   /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
   catalogDescriptionMaxLength: number
+  /** Optional automatic project activation contract for this MCP server. */
+  projectActivation?: ProjectActivationConfig
 }
 
 /** Configuration for one stdio or Streamable HTTP MCP server. */

@@ -10,12 +10,23 @@ import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionHandleReadRecovery, SessionInspection } from '@deepseek-ai/dsh-session-persistence'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 
 /** Cold Session identity absent from persistence. */
 export class ApiSessionNotFound extends Error {}
+
+/** Persisted history recovered a valid prefix whose missing suffix forbids Agent activation and writes. */
+export class ApiSessionRecoveredReadOnly extends Error {
+  constructor(
+    readonly sessionId: SessionId,
+    readonly recovery: SessionHandleReadRecovery,
+  ) {
+    super(`session "${sessionId}" is read-only after recovering an invalid stored suffix`)
+  }
+}
 
 /** Session identity whose lifecycle belongs to subagent routing. */
 export class ApiSessionSubagentOwnership extends Error {
@@ -84,7 +95,7 @@ interface ApiSessionComposition {
 }
 
 /** Failures produced while resolving one ordinary Session identity to its live Agent. */
-export type ApiSessionAgentError = RemoteError<'session/not-found' | 'session/agent-busy' | 'session/writer-held' | 'gateway/internal'>
+export type ApiSessionAgentError = RemoteError<'session/not-found' | 'session/agent-busy' | 'session/writer-held' | 'gateway/bad-request' | 'gateway/internal'>
 
 /** Result of resolving one ordinary Session identity to its live Agent. */
 export type ApiSessionAgentResult =
@@ -185,6 +196,11 @@ export class ApiSessionAgentController {
       const published = this.liveAgent(sessionId)
       return published ?? { agent }
     } catch (error: unknown) {
+      if (error instanceof ApiSessionRecoveredReadOnly) {
+        return {
+          error: new RemoteError('gateway/bad-request', error.message, {}),
+        }
+      }
       if (error instanceof ApiSessionNotFound) {
         return { error: new RemoteError('session/not-found', error.message, { sessionId }) }
       }
@@ -306,6 +322,9 @@ export class ApiSessionAgentController {
     }
     if (hasApiSessionSubagentOwner({ header: observation.header })) {
       throw new ApiSessionSubagentOwnership(sessionId)
+    }
+    if (observation.recovery !== undefined) {
+      throw new ApiSessionRecoveredReadOnly(sessionId, observation.recovery)
     }
     const composition = await this.composeAgent(this.presetForObservation(observation))
     const published = this.ctx.sessions.get(sessionId)

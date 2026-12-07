@@ -1,8 +1,9 @@
-diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts b/vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts
---- a/vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts
-+++ b/vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts
-@@ -67,9 +67,9 @@ export { fileSizeText } from './file-size.ts'
- export { writeClipboard } from './clipboard.ts'
+diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts b/vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts
+index d99311126a4..6ce298d6bee 100644
+--- a/vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts
++++ b/vendor/deepseek-harness/packages/client/ui-primitives/src/client/index.ts
+@@ -86,9 +86,9 @@ export { useClipboardCopy } from './use-clipboard-copy.ts'
+ export type { ClipboardCopyState } from './use-clipboard-copy.ts'
  export { SettingsForm } from './settings-form/SettingsForm.tsx'
  export type { SettingsFormLabels, SettingsFormProps } from './settings-form/SettingsForm.tsx'
 -export { SettingsSecretField, SettingsValueField } from './settings-form/fields.tsx'
@@ -13,11 +14,11 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/index.ts 
  export type {
    SettingsFieldSpec, SettingsFieldState, SettingsFieldWrite, SettingsFormActions, SettingsFormPathOp, SettingsFormScope,
    SettingsFormScopeSnapshot, SettingsFormShell, SettingsSecretSpec,
-
-diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/fields.module.css b/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/fields.module.css
---- a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/fields.module.css
-+++ b/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/fields.module.css
-@@ -130,6 +130,23 @@
+diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/fields.module.css b/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/fields.module.css
+index 44dc2f97f13..47ecdb1574e 100644
+--- a/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/fields.module.css
++++ b/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/fields.module.css
+@@ -138,6 +138,23 @@
    border-color: var(--dsw-alias-state-error-primary);
  }
  
@@ -41,10 +42,10 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-
  .invalid {
    margin: 0;
    font-size: 12px;
-
-diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/fields.tsx b/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/fields.tsx
---- a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/fields.tsx
-+++ b/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/fields.tsx
+diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/fields.tsx b/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/fields.tsx
+index 0901325672f..266d7174db4 100644
+--- a/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/fields.tsx
++++ b/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/fields.tsx
 @@ -114,6 +114,46 @@ export function SettingsValueField(props: Omit<SettingsFieldProps, 'hint'> & {
    )
  }
@@ -92,10 +93,10 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-
  /**
   * A write-only credential control. The value never rides a response, so the
   * control reports only whether one is configured and starts blank; a blank
-
-diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/form-model.ts b/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/form-model.ts
---- a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/form-model.ts
-+++ b/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-form/form-model.ts
+diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/form-model.ts b/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/form-model.ts
+index 33b507f0cb2..a1958994508 100644
+--- a/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/form-model.ts
++++ b/vendor/deepseek-harness/packages/client/ui-primitives/src/client/settings-form/form-model.ts
 @@ -168,6 +168,26 @@ export function settingsNumberField(field: string): SettingsFieldSpec {
    }
  }
@@ -123,20 +124,19 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/src/settings-
  /**
   * A free-text field. An empty draft clears the field, so emptying the control
   * and saving is the same gesture as resetting it.
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/tests/settings-form-model.client.spec.ts b/vendor/deepseek-harness/packages/client/ui-primitives/tests/settings-form-model.client.spec.ts
+index 9271677ca49..40e8dfcafc3 100644
 --- a/vendor/deepseek-harness/packages/client/ui-primitives/tests/settings-form-model.client.spec.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-primitives/tests/settings-form-model.client.spec.ts
-@@ -5,9 +5,23 @@
+@@ -5,10 +5,24 @@
  
  import { describe, expect, it, vi } from 'vitest'
  import {
 -  SettingsFormModel, settingsNumberField, settingsTextField,
 +  SettingsFormModel, settingsBooleanField, settingsNumberField, settingsTextField,
    type SettingsFormPathOp, type SettingsFormScope, type SettingsFormScopeSnapshot,
--} from '../src/index.ts'
-+} from '../src/settings-form/form-model.ts'
-+
+ } from '../src/client/index.ts'
+ 
 +describe('settingsBooleanField', () => {
 +  it('formats booleans and stages only literal true/false values', () => {
 +    const field = settingsBooleanField('enabled')
@@ -150,11 +150,12 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-primitives/tests/setting
 +    expect(field.parse('yes')).toBeUndefined()
 +  })
 +})
- 
++
  interface StubScope<T> {
    scope: SettingsFormScope<T>
-
+   mutate: ReturnType<typeof vi.fn<SettingsFormScope<T>['mutate']>>
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.i18n.yaml b/vendor/deepseek-harness/packages/client/ui-settings-shell/README.i18n.yaml
+index cebf7b1e04d..9ec7c7e46e8 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.i18n.yaml
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/README.i18n.yaml
 @@ -3,20 +3,20 @@
@@ -195,8 +196,8 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.i1
  /deepseek-ai-dsh-client-ui-settings-shell/known-limitations-and-deferred-work/dev-note:
    en: e67f633dc6fe7773
    zh: e88aeb617ffb74ea
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.md b/vendor/deepseek-harness/packages/client/ui-settings-shell/README.md
+index 2d87a62c23e..24c443bfaf5 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.md
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/README.md
 @@ -1,5 +1,5 @@
@@ -233,8 +234,8 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.md
  
  <a id="dev-note"></a>
  ### Dev Note
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.zh.md b/vendor/deepseek-harness/packages/client/ui-settings-shell/README.zh.md
+index 64a981f5881..dd725b837ab 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.zh.md
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/README.zh.md
 @@ -1,5 +1,5 @@
@@ -271,34 +272,22 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/README.zh
  
  <a id="dev-note"></a>
  ### 开发备注
-
-diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/package.json b/vendor/deepseek-harness/packages/client/ui-settings-shell/package.json
---- a/vendor/deepseek-harness/packages/client/ui-settings-shell/package.json
-+++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/package.json
-@@ -1,6 +1,6 @@
- {
-   "name": "@deepseek-ai/dsh-client-ui-settings-shell",
--  "description": "Settings page of the shell executor on the dsh web client's Plugins page: the command timeout and the per-stream output cap of the shell namespace",
-+  "description": "Settings page of the shell executor on the dsh web client's Plugins page: command timeout, per-stream output cap, and optional RTK/Caveman output compression",
-   "version": "0.2.1-alpha.1",
-   "publishConfig": {
-     "access": "public"
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/ShellCard.tsx b/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/ShellCard.tsx
+index ee1af3ddf32..2646f811bf4 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/ShellCard.tsx
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/ShellCard.tsx
-@@ -1,7 +1,7 @@
- /** The shell executor's settings page: the limits every command the agent runs is bound by. */
+@@ -2,7 +2,7 @@
  
+ import { useCallback } from 'react'
  import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
--import { SettingsForm, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives'
-+import { SettingsForm, SettingsValueField, ToggleField } from '@deepseek-ai/dsh-client-ui-primitives'
- import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+-import { SettingsForm, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
++import { SettingsForm, SettingsValueField, ToggleField } from '@deepseek-ai/dsh-client-ui-primitives/client'
+ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
  import { formLabels } from './locales.ts'
  import type { ShellCardFace } from './shell-card-controller.ts'
-@@ -50,6 +50,32 @@ export function ShellCard(props: ShellCardProps) {
-         onEdit={(text) => { props.edit('maxOutputBytes', text) }}
-         onReset={() => { props.resetField('maxOutputBytes') }}
+@@ -55,6 +55,32 @@ export function ShellCard(props: ShellCardProps) {
+         onEdit={onEditMaxOutputBytes}
+         onReset={onResetMaxOutputBytes}
        />
 +      <ToggleField
 +        id="plugin-config-shell-rtk"
@@ -329,35 +318,11 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/clien
      </SettingsForm>
    )
  }
-
-diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/index.ts b/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/index.ts
-index b12653bc234044eae600f1d8efcfb9e7e1188f8a..baae4409935dba604cabf4da027ed5dc808d499c 100644
---- a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/index.ts
-+++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/index.ts
-@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
- import type { Context as ClientContext } from '@deepseek-ai/cordis'
- import { ShellCard } from './ShellCard.tsx'
- import { BASH_NS, PWSH_NS, ShellCardController } from './shell-card-controller.ts'
--import { en, zh, type ShellSettingsLocaleKey } from './locales.ts'
-+import { en, es, zh, type ShellSettingsLocaleKey } from './locales.ts'
- 
- export type { ShellCardProps } from './ShellCard.tsx'
- export type { ShellCardFace, ShellCardState, ShellSettings } from './shell-card-controller.ts'
-@@ -42,7 +42,7 @@ export const inject = ['slots', 'locale', 'configForms']
-  */
- export function apply(ctx: ClientContext): void {
-   const t = ctx.locale.bind(NS)
--  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-settings-shell: dictionaries')
-+  ctx.effect(() => ctx.locale.register(NS, { zh, en, es }), 'ui-settings-shell: dictionaries')
-   // The base bundle composes exactly one shell executor per platform; the page binds the served one.
-   const bash = new ShellCardController(ctx.configForms.get(BASH_NS))
-   const pwsh = new ShellCardController(ctx.configForms.get(PWSH_NS))
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/locales.ts b/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/locales.ts
-index 040dddb21dbe139cf268a1eddc14b578a3752b67..3bccd68d2283ae574c27130c70372837b7353dd5 100644
+index d3ba2014aad..4fa9ced64da 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/locales.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/locales.ts
-@@ -6,17 +6,22 @@ import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives'
+@@ -6,17 +6,22 @@ import type { SettingsFormLabels } from '@deepseek-ai/dsh-client-ui-primitives/c
  export type ShellSettingsLocaleKey =
    | 'title' | 'description'
    | 'timeoutMs' | 'timeoutMsHint' | 'maxOutputBytes' | 'maxOutputBytesHint'
@@ -428,6 +393,7 @@ index 040dddb21dbe139cf268a1eddc14b578a3752b67..3bccd68d2283ae574c27130c70372837
   * The form frame's copy, read from this page's dictionary.
   * @param t - the page's locale reader.
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/shell-card-controller.ts b/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/shell-card-controller.ts
+index 7652c7410d2..70daf6b70e0 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/shell-card-controller.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/src/client/shell-card-controller.ts
 @@ -2,7 +2,7 @@
@@ -437,7 +403,7 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/clien
 -  SettingsFormModel, settingsNumberField,
 +  SettingsFormModel, settingsBooleanField, settingsNumberField,
    type SettingsFieldState, type SettingsFormActions, type SettingsFormScope, type SettingsFormShell,
- } from '@deepseek-ai/dsh-client-ui-primitives'
+ } from '@deepseek-ai/dsh-client-ui-primitives/client'
  
 @@ -17,6 +17,10 @@ export interface ShellSettings {
    timeoutMs?: number
@@ -482,19 +448,18 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/src/clien
      }
    }
  
-
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/card.client.spec.tsx b/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/card.client.spec.tsx
-index 0570e65e2be0a99f838360e24bf761242bf728a4..6021164e8354fe8baf197f4b2f4821fbc9996279 100644
+index d1f83cd384b..da1ae858931 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/card.client.spec.tsx
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/card.client.spec.tsx
-@@ -3,16 +3,51 @@
+@@ -3,16 +3,49 @@
  
  import { cleanup, fireEvent, render, screen } from '@testing-library/react'
  import { afterEach, describe, expect, it, vi } from 'vitest'
 -import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 -import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 +import type { ReactNode } from 'react'
- import type { SettingsFieldState, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
+ import type { SettingsFieldState, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives/client'
  import { ShellCard, type ShellCardProps } from '../src/client/ShellCard.tsx'
  import type { ShellCardState } from '../src/client/shell-card-controller.ts'
 -import { en } from '../src/client/locales.ts'
@@ -517,9 +482,7 @@ index 0570e65e2be0a99f838360e24bf761242bf728a4..6021164e8354fe8baf197f4b2f4821fb
 +  onReset: () => void
 +}
 +
-+// This is a ShellCard view test; ui-primitives owns its own component tests.
-+// Avoid importing its hook-bearing components through a second pnpm React copy.
-+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
++vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
 +  SettingsForm: ({ children }: { children: ReactNode }) => <>{children}</>,
 +  SettingsValueField: (props: MockSettingsFieldProps) => (
 +    <div>
@@ -543,7 +506,7 @@ index 0570e65e2be0a99f838360e24bf761242bf728a4..6021164e8354fe8baf197f4b2f4821fb
  
  const settled: SettingsFormShell = { available: true, writable: true, dirty: false, invalid: false, saving: false, failed: false }
  
-@@ -20,12 +55,13 @@ function field(text: string, rest: Partial<SettingsFieldState> = {}): SettingsFi
+@@ -20,12 +53,13 @@ function field(text: string, rest: Partial<SettingsFieldState> = {}): SettingsFi
    return { text, overridden: false, invalid: false, ...rest }
  }
  
@@ -562,7 +525,7 @@ index 0570e65e2be0a99f838360e24bf761242bf728a4..6021164e8354fe8baf197f4b2f4821fb
    render(<ShellCard {...props} />)
    return actions
  }
-@@ -38,13 +74,6 @@ describe('ShellCard', () => {
+@@ -38,13 +72,6 @@ describe('ShellCard', () => {
      expect(screen.queryByLabelText(en.timeoutMs)).toBeNull()
    })
  
@@ -576,7 +539,7 @@ index 0570e65e2be0a99f838360e24bf761242bf728a4..6021164e8354fe8baf197f4b2f4821fb
    it('shows its fields at once on its page, without a title of its own', () => {
      renderCard()
  
-@@ -53,6 +82,29 @@ describe('ShellCard', () => {
+@@ -53,6 +80,29 @@ describe('ShellCard', () => {
      expect(screen.queryByText(en.title)).toBeNull()
    })
  
@@ -606,7 +569,7 @@ index 0570e65e2be0a99f838360e24bf761242bf728a4..6021164e8354fe8baf197f4b2f4821fb
    it('stages an edit instead of writing it', () => {
      const actions = renderCard()
  
-@@ -79,47 +131,10 @@ describe('ShellCard', () => {
+@@ -79,47 +129,10 @@ describe('ShellCard', () => {
      expect(timeout.resetField).toHaveBeenCalledWith('timeoutMs')
    })
  
@@ -656,6 +619,7 @@ index 0570e65e2be0a99f838360e24bf761242bf728a4..6021164e8354fe8baf197f4b2f4821fb
    })
  })
 diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/controller.client.spec.ts b/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/controller.client.spec.ts
+index cf867ec306a..a58efc20269 100644
 --- a/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/controller.client.spec.ts
 +++ b/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/controller.client.spec.ts
 @@ -92,6 +92,33 @@ describe('ShellCardController', () => {
@@ -692,8 +656,8 @@ diff --git a/vendor/deepseek-harness/packages/client/ui-settings-shell/tests/con
    it('discards staged edits without writing', () => {
      const host = stubConfigForm<ShellSettings>()
      const controller = new ShellCardController(host.scope)
-
 diff --git a/vendor/deepseek-harness/packages/shell/bash-local/src/index.ts b/vendor/deepseek-harness/packages/shell/bash-local/src/index.ts
+index 54002a64aaa..e4576a90ada 100644
 --- a/vendor/deepseek-harness/packages/shell/bash-local/src/index.ts
 +++ b/vendor/deepseek-harness/packages/shell/bash-local/src/index.ts
 @@ -12,7 +12,9 @@
@@ -751,9 +715,9 @@ diff --git a/vendor/deepseek-harness/packages/shell/bash-local/src/index.ts b/ve
        workdir: request.workdir ?? this.config.cwd.get() ?? process.cwd(),
        timeoutMs,
        onExpiry: request.onExpiry ?? 'kill',
-
 diff --git a/vendor/deepseek-harness/packages/shell/bash-local/tests/caveman.spec.ts b/vendor/deepseek-harness/packages/shell/bash-local/tests/caveman.spec.ts
 new file mode 100644
+index 00000000000..07b05e9789c
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/shell/bash-local/tests/caveman.spec.ts
 @@ -0,0 +1,24 @@
@@ -781,9 +745,9 @@ new file mode 100644
 +    expect(wrapWithCaveman('git status', false)).toBe('git status')
 +  })
 +})
-
 diff --git a/vendor/deepseek-harness/packages/shell/bash-local/tests/rtk.spec.ts b/vendor/deepseek-harness/packages/shell/bash-local/tests/rtk.spec.ts
 new file mode 100644
+index 00000000000..007c37f09fb
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/shell/bash-local/tests/rtk.spec.ts
 @@ -0,0 +1,22 @@
@@ -809,8 +773,8 @@ new file mode 100644
 +    expect(wrapWithRtk('python script.py', true)).toBe('python script.py')
 +  })
 +})
-
 diff --git a/vendor/deepseek-harness/packages/shell/bash-local/tests/settings.spec.ts b/vendor/deepseek-harness/packages/shell/bash-local/tests/settings.spec.ts
+index 417eb8d1fb8..91615409bd6 100644
 --- a/vendor/deepseek-harness/packages/shell/bash-local/tests/settings.spec.ts
 +++ b/vendor/deepseek-harness/packages/shell/bash-local/tests/settings.spec.ts
 @@ -24,3 +24,17 @@ it('uses changed budgets for later commands without remounting the executor', as
@@ -831,8 +795,8 @@ diff --git a/vendor/deepseek-harness/packages/shell/bash-local/tests/settings.sp
 +  expect(executor.config.rtk.get()).toBe(false)
 +  expect(executor.config.caveman.get()).toBe(false)
 +})
-
 diff --git a/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts b/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts
+index 04fbc6c48c7..9a76ab2134e 100644
 --- a/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts
 +++ b/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts
 @@ -18,7 +18,9 @@
@@ -900,8 +864,8 @@ diff --git a/vendor/deepseek-harness/packages/shell/pwsh-local/src/index.ts b/ve
        workdir: request.workdir ?? this.config.cwd.get() ?? process.cwd(),
        timeoutMs,
        onExpiry: request.onExpiry ?? 'kill',
-
 diff --git a/vendor/deepseek-harness/packages/shell/pwsh-local/tests/settings.spec.ts b/vendor/deepseek-harness/packages/shell/pwsh-local/tests/settings.spec.ts
+index c384780d8af..f9aee15da77 100644
 --- a/vendor/deepseek-harness/packages/shell/pwsh-local/tests/settings.spec.ts
 +++ b/vendor/deepseek-harness/packages/shell/pwsh-local/tests/settings.spec.ts
 @@ -3,6 +3,7 @@ import { expect, it, onTestFinished } from 'vitest'
@@ -935,9 +899,9 @@ diff --git a/vendor/deepseek-harness/packages/shell/pwsh-local/tests/settings.sp
 +  expect(executor.config.caveman.get()).toBe(false)
 +  expect(executor.resolve({ command }).command).toBe(command)
 +})
-
 diff --git a/vendor/deepseek-harness/packages/shell/shell/src/caveman.ts b/vendor/deepseek-harness/packages/shell/shell/src/caveman.ts
 new file mode 100644
+index 00000000000..f39b78bfaf7
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/shell/shell/src/caveman.ts
 @@ -0,0 +1,37 @@
@@ -978,8 +942,8 @@ new file mode 100644
 +export function wrapWithCaveman(command: string, available: boolean): string {
 +  return available && canUseCaveman(command) ? `caveman compress --stdin "${command}"` : command
 +}
-
 diff --git a/vendor/deepseek-harness/packages/shell/shell/src/index.ts b/vendor/deepseek-harness/packages/shell/shell/src/index.ts
+index 939aff271c3..8d0a45935e0 100644
 --- a/vendor/deepseek-harness/packages/shell/shell/src/index.ts
 +++ b/vendor/deepseek-harness/packages/shell/shell/src/index.ts
 @@ -26,6 +26,8 @@ export type {
@@ -991,9 +955,9 @@ diff --git a/vendor/deepseek-harness/packages/shell/shell/src/index.ts b/vendor/
  
  declare module '@deepseek-ai/cordis' {
    interface Context {
-
 diff --git a/vendor/deepseek-harness/packages/shell/shell/src/rtk.ts b/vendor/deepseek-harness/packages/shell/shell/src/rtk.ts
 new file mode 100644
+index 00000000000..00552ebddb0
 --- /dev/null
 +++ b/vendor/deepseek-harness/packages/shell/shell/src/rtk.ts
 @@ -0,0 +1,38 @@

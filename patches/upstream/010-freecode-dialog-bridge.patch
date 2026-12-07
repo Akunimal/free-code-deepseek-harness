@@ -1,5 +1,5 @@
 diff --git a/vendor/deepseek-harness/packages/host/directory-picker-native/src/native-picker.ts b/vendor/deepseek-harness/packages/host/directory-picker-native/src/native-picker.ts
-index a34d75ebf0..92506dae32 100644
+index 99efa856bcb..14757a69311 100644
 --- a/vendor/deepseek-harness/packages/host/directory-picker-native/src/native-picker.ts
 +++ b/vendor/deepseek-harness/packages/host/directory-picker-native/src/native-picker.ts
 @@ -12,6 +12,8 @@ export interface DirectoryPickerInternals {
@@ -9,12 +9,12 @@ index a34d75ebf0..92506dae32 100644
 +  /** Dialog bridge env snapshot; defaults to `process.env`. */
 +  env?: Partial<Record<'FREECODE_DIALOG_BRIDGE_ENDPOINT' | 'FREECODE_DIALOG_BRIDGE_TOKEN', string>>
  }
-
- function outputPath(stdout: string): string | null {
-@@ -39,6 +41,31 @@ function rethrowIfAborted(signal: AbortSignal, error: unknown): void {
+ 
+ /** The prompt every native chooser shows. */
+@@ -84,6 +86,31 @@ function rethrowIfAborted(signal: AbortSignal, error: unknown): void {
    if (signal.aborted) throw error
  }
-
+ 
 +/**
 + * Pick a directory via the Electron shell's dialog bridge. The bridge is a
 + * loopback HTTP endpoint the Electron main process exposes when the Harness
@@ -43,9 +43,9 @@ index a34d75ebf0..92506dae32 100644
  /**
   * Open the platform directory picker.
   * @param signal - caller/connection lifetime; abort terminates the native command.
-@@ -67,6 +94,14 @@ export async function pickNativeDirectory(
+@@ -103,6 +130,14 @@ export async function pickNativeDirectory(
    }
-
+ 
    if (platform === 'win32') {
 +    const env = internals.env ?? process.env
 +    const bridgeEndpoint = env.FREECODE_DIALOG_BRIDGE_ENDPOINT
@@ -59,10 +59,10 @@ index a34d75ebf0..92506dae32 100644
      // per-monitor-v2 DPI and abort support. koffi is a packaged dependency
      // whose availability the install guarantees, so there is no fallback
 diff --git a/vendor/deepseek-harness/packages/host/directory-picker-native/src/win32-dialog-host.ts b/vendor/deepseek-harness/packages/host/directory-picker-native/src/win32-dialog-host.ts
-index 7a60ab05ed..945cb904e1 100644
+index 658ccd8d56d..08c0d4b9fa4 100644
 --- a/vendor/deepseek-harness/packages/host/directory-picker-native/src/win32-dialog-host.ts
 +++ b/vendor/deepseek-harness/packages/host/directory-picker-native/src/win32-dialog-host.ts
-@@ -21,7 +21,10 @@ import type { Win32DialogWorkerData } from './win32-dialog-worker.ts'
+@@ -22,7 +22,10 @@ import type { Win32DialogWorkerData } from './win32-dialog-worker.ts'
   * @returns the spawned child process.
   */
  export function spawnDialogWorker(data: Win32DialogWorkerData): ReturnType<typeof spawn> {
@@ -75,13 +75,13 @@ index 7a60ab05ed..945cb904e1 100644
    /* v8 ignore next 3 -- the built-output arm: tests always run unbuilt (src/) */
    if (!import.meta.url.endsWith('.ts')) {
 diff --git a/vendor/deepseek-harness/packages/host/directory-picker-native/tests/native-picker.spec.ts b/vendor/deepseek-harness/packages/host/directory-picker-native/tests/native-picker.spec.ts
-index 66f4845b4b..2c8efd846c 100644
+index 136a2c19652..b53ddf1757e 100644
 --- a/vendor/deepseek-harness/packages/host/directory-picker-native/tests/native-picker.spec.ts
 +++ b/vendor/deepseek-harness/packages/host/directory-picker-native/tests/native-picker.spec.ts
-@@ -71,6 +71,47 @@ describe('native directory picker', () => {
+@@ -185,6 +185,47 @@ describe('native directory picker', () => {
      expect(run).not.toHaveBeenCalled()
    })
-
+ 
 +  it('uses the Electron dialog bridge on win32 when both env vars are present', async () => {
 +    const env = {
 +      FREECODE_DIALOG_BRIDGE_ENDPOINT: 'http://127.0.0.1:9999/pick-directory',

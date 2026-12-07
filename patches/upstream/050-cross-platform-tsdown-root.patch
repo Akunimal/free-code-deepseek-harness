@@ -1,11 +1,11 @@
 diff --git a/vendor/deepseek-harness/packages/client/tsdown.client.ts b/vendor/deepseek-harness/packages/client/tsdown.client.ts
-index d6d8bad550..a340b694f4 100644
+index 09fd61792db..fb1b25614fc 100644
 --- a/vendor/deepseek-harness/packages/client/tsdown.client.ts
 +++ b/vendor/deepseek-harness/packages/client/tsdown.client.ts
-@@ -77,7 +77,31 @@ const GENERATED_REMOTE = /^@deepseek-ai\/dsh-[a-z0-9]+(?:-[a-z0-9]+)*\/remote$/
+@@ -129,7 +129,31 @@ const GENERATED_REMOTE = /^@deepseek-ai\/dsh-[a-z0-9]+(?:-[a-z0-9]+)*\/remote$/
   */
  const SKIP_WORKSPACE_BUILD: UserConfig = { entry: '' }
-
+ 
 -const REPOSITORY_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 +/**
 + * Resolve the vendored repository from both direct package execution and the
@@ -32,6 +32,6 @@ index d6d8bad550..a340b694f4 100644
 +}
 +
 +const REPOSITORY_ROOT = findRepositoryRoot()
-
- /** Rebase a physical lib-relative source onto a browser URL that mirrors the repository directories. */
- function browserSourcePath(source: string, sourcemapPath: string): string {
+ 
+ /** The baseline module-table requests of a static library's manifest factory. */
+ const PLATFORM_REQUESTS: ReadonlySet<string> = new Set(PLATFORM_MODULES)

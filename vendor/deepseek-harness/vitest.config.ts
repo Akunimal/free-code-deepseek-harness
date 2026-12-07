@@ -261,7 +261,7 @@ const testPlugins = () => [
 
 export default defineConfig({
   plugins: testPlugins(),
-  resolve: { alias: testingAliases },
+  resolve: { alias: testingAliases, dedupe: ['react', 'react-dom'] },
   test: {
     ...localWorkerBudget,
     setupFiles: [
@@ -275,7 +275,7 @@ export default defineConfig({
     projects: [
       {
         plugins: testPlugins(),
-        resolve: { alias: testingAliases },
+        resolve: { alias: testingAliases, dedupe: ['react', 'react-dom'] },
         test: {
           name: 'thread-safe',
           execArgv: vitestExecArgv,
@@ -297,7 +297,7 @@ export default defineConfig({
       },
       {
         plugins: testPlugins(),
-        resolve: { alias: testingAliases },
+        resolve: { alias: testingAliases, dedupe: ['react', 'react-dom'] },
         test: {
           name: 'process-bound',
           // Runner import tests require VM modules; the missing-flag test stays in thread-safe.

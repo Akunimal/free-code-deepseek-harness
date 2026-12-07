@@ -238,12 +238,19 @@ function reasoningInfo(
 ): Pick<LlmResolvedModelInfo, 'reasoning'> | Record<string, never> {
   if (!model.reasoning) return {}
   const levels = getSupportedThinkingLevels(model)
+  const compat = model.compat as { thinkingFormat?: string; supportsReasoningEffort?: boolean } | undefined
+  const control = compat?.thinkingFormat === 'deepseek' && compat.supportsReasoningEffort === false
+    ? 'toggle' as const
+    : 'effort' as const
   return {
     reasoning: {
       efforts: levels.map(level => ({
         id: brandString<ReasoningEffortIdType>(level),
-        name: `${level.charAt(0).toUpperCase()}${level.slice(1)}`,
+        name: control === 'toggle'
+          ? level === 'off' ? 'Off' : 'On'
+          : `${level.charAt(0).toUpperCase()}${level.slice(1)}`,
       })),
+      control,
       ...defaultLevel === undefined ? {} : { defaultEffort: brandString<ReasoningEffortIdType>(defaultLevel) },
     },
   }
@@ -367,7 +374,7 @@ export class PiAiAdapter extends LlmAdapter {
         if (error instanceof LlmError && error.code === 'MISSING_CREDENTIAL') return []
         throw error
       }
-      return snapshot.models.getModels(provider).map(model => ({
+      return snapshot.models.getModels(provider).filter(model => !profile.hiddenModelIds.has(model.id)).map(model => ({
         provider,
         id: model.id,
         name: model.name,
@@ -398,12 +405,14 @@ export class PiAiAdapter extends LlmAdapter {
     // Only a cap the deployment configured is a request default; the
     // catalog's `maxTokens` sizes the model and stops there.
     const configuredMaxTokens = profile.configuredMaxTokens.get(model)
+    const maxOutputTokens = profile.modelOutputMaxTokens.get(model)
     return {
       provider,
       id: model,
       name: resolvedModel.name,
       inputModalities: [...resolvedModel.input],
       context: { contextWindow: resolvedModel.contextWindow },
+      ...maxOutputTokens === undefined ? {} : { maxOutputTokens },
       ...configuredMaxTokens === undefined ? {} : { defaultMaxTokens: configuredMaxTokens },
       ...reasoningInfo(resolvedModel, defaultLevel),
       ...conversationUpdates(resolvedModel),
