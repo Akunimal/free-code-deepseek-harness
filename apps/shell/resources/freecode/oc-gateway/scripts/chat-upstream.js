@@ -7,7 +7,33 @@ const MAX_ERROR_BYTES = 64 * 1024;
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const MAX_PRECONTENT_BYTES = 256 * 1024;
 const MAX_SSE_EVENT_BYTES = 1024 * 1024;
+const TOOL_LEAK_MARKERS = ['<|constrain|>', '<|end|>', '<rfl:parameter', 'assistant to='];
 const CONNECTION_HEADERS = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'x-gateway-upstream-response', 'x-gateway-transport-failure']);
+
+function hasToolLeak(text) {
+  if (typeof text !== 'string' || !text) return false;
+  return TOOL_LEAK_MARKERS.some(marker => text.includes(marker));
+}
+
+function eventHasToolLeak(event) {
+  if (!event) return false;
+  if (hasToolLeak(event.dataText)) return true;
+  return false;
+}
+
+function normalizeCompletionStopReason(parsed) {
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.choices)) return false;
+  let changed = false;
+  for (const choice of parsed.choices) {
+    if (!choice || typeof choice !== 'object') continue;
+    const toolCalls = choice.message?.tool_calls;
+    if (Array.isArray(toolCalls) && toolCalls.length > 0 && choice.finish_reason !== 'tool_calls') {
+      choice.finish_reason = 'tool_calls';
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 function classifyStatus(status, retryAfter, now = Date.now()) {
   if (status === 429) {
@@ -24,6 +50,7 @@ function classifyStatus(status, retryAfter, now = Date.now()) {
   }
   if (status === 401) return { outcome: 'client_error', status };
   if (status === 403) return { outcome: 'provider_rejected', status };
+  if (status === 410) return { outcome: 'model_error', status: 410, detail: 'model_retired', retryAfterMs: 3600_000 };
   if (status === 400 || status === 404 || status === 422) return { outcome: 'model_error', status };
   if (status === 408 || status === 425 || status === 502 || status === 503 || status === 504 || status >= 500) {
     return { outcome: 'transport_egress', status };
@@ -232,6 +259,10 @@ function executeGatewayAttempt({
                 failBeforeContent('upstream_sse_error', Buffer.from(event.dataText || event.event, 'utf8'));
                 return;
               }
+              if (eventHasToolLeak(event)) {
+                failBeforeContent('tool_leak_detected');
+                return;
+              }
               if (event.useful) {
                 if (heldBytes + event.raw.length > MAX_PRECONTENT_BYTES) {
                   failBeforeContent('pre_content_buffer_limit');
@@ -312,12 +343,19 @@ function executeGatewayAttempt({
           let parsed;
           try { parsed = JSON.parse(body.toString('utf8')); }
           catch { failBeforeContent(body.length ? 'invalid_json_completion' : 'empty_upstream_response', body); return; }
+          if (hasToolLeak(JSON.stringify(parsed))) {
+            failBeforeContent('tool_leak_detected', body);
+            return;
+          }
           if (!jsonHasUsefulContent(parsed, { structuredResponse: structuredResponse || requestPath === '/v1/systemone' })) {
             failBeforeContent('completion_contains_no_useful_content', body);
             return;
           }
-          commitHeaders(false, body.length);
-          writeBody(body);
+          const finalBody = normalizeCompletionStopReason(parsed)
+            ? Buffer.from(JSON.stringify(parsed), 'utf8')
+            : body;
+          commitHeaders(false, finalBody.length);
+          writeBody(finalBody);
           endSuccessfulResponse();
         });
         response.on('error', error => {
@@ -340,4 +378,4 @@ function executeGatewayAttempt({
   });
 }
 
-module.exports = { executeGatewayAttempt, classifyStatus };
+module.exports = { executeGatewayAttempt, classifyStatus, hasToolLeak, normalizeCompletionStopReason };

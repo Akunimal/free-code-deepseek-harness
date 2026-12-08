@@ -2,7 +2,21 @@
 
 ![FreeCode model selector with Auto Phoenix and free models](docs/assets/app-model-selector.png)
 
-### Current release: v1.0.4 (Windows x64)
+### Current release: v1.0.5 (Windows x64)
+
+v1.0.5 is published for Windows x64 with an NSIS setup installer, a standalone
+portable executable, the setup blockmap and `latest.yml`. It upgrades upstream
+DSH to `0.2.3-alpha.4` and `opencode2api` to `v1.5.2`, removes Tesseract/OCR
+and legacy sync scripts, adds gateway resilience (HTTP 410 retired-model
+handling, `tool_leak` detection, defensive `finish_reason`, wire sanitizer +
+egress assertion, dynamic first-content timeout, loop circuit breaker), adds a
+live `/v1/models` catalog with automatic `QUOTA`/`404`/`410` fallback to the
+largest-context healthy model + UI toast, adds Agent Teamwork / subagent
+`flash-pool` distribution with 30-minute per-worker affinity and transparent
+failover, adds a native Tray status overlay badge, and optimizes NSIS packaging
+size and startup checks. See the [bilingual v1.0.5 release notes](release-notes-v1.0.5.md).
+
+### Historical release: v1.0.4 (Windows x64)
 
 v1.0.4 is published for Windows x64 with an NSIS setup installer, a standalone
 portable executable, the setup blockmap and `latest.yml`. It adds an embedded,
@@ -83,7 +97,36 @@ Harness coordinate files, tools, MCP servers and gateway-backed model calls.
 
 ## English
 
-## Current status: v1.0.4 (Windows x64)
+## Current status: v1.0.5 (Windows x64)
+
+Source version: 1.0.5; pinned DSH runtime: `0.2.3-alpha.4`.
+
+**Release status:** published for Windows x64. The setup, portable executable,
+blockmap and `latest.yml` are listed in the
+[bilingual v1.0.5 release notes](release-notes-v1.0.5.md).
+
+What v1.0.5 changes from v1.0.4:
+
+- **Upstream DSH `0.2.3-alpha.4` & `opencode2api v1.5.2`.** Rebased the 36-patch
+  stack (`0.2.3-alpha.4`, ABI 149) and upgraded the bundled `opencode2api`
+  gateway binary to `v1.5.2`.
+- **Gateway resilience.** Added HTTP 410 `model_retired` detection, `tool_leak`
+  mitigation, defensive `finish_reason: 'tool_calls'`, wire payload sanitizer +
+  egress assertion, dynamic first-content timeout, and loop circuit breaker.
+- **Dynamic catalog & automatic model fallback with toast.** Live `/v1/models`
+  discovery replaces static catalog seeding; on `QUOTA`, `ACCOUNT_QUOTA`, `404`,
+  or `410` errors, the active session automatically switches to the
+  largest-context available model that responds HTTP 200, prunes dead models
+  from `cordis.patch.yml`, and announces the switch via a toast in the selector.
+- **Agent teamwork `flash-pool` routing.** Subagent and Agent Teamwork requests
+  (plus the virtual `flash-pool` model) distribute across healthy models
+  round-robin with 30-minute per-worker affinity and transparent in-flight
+  failover on `429`/`404`/`410`/`502`/`503`.
+- **Native Tray status badge & cleanup.** Added a green/yellow/red/gray status
+  dot overlaid on the app's tray icon polling `/readyz`, removed Tesseract/OCR
+  and obsolete sync scripts, and trimmed NSIS payload size and startup checks.
+
+## Historical status: v1.0.4 (Windows x64)
 
 Source version: 1.0.4; pinned DSH runtime: `0.2.1-alpha.13`.
 

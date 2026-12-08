@@ -11,11 +11,11 @@
     {
       "id": "dsh-cli",
       "name": "dsh CLI",
-      "version": "0.2.1-alpha.1",
+      "version": "0.2.3-alpha.4",
       "arch": "any",
       "source": "deepseek-ai/deepseek-harness",
       "license": "MIT",
-      "sha256": "1a03dee18683483ff6a1b27b2a1e650230da6bcca9a0f55f7d81b3308c3f307f",
+      "sha256": "d35e3bd512c438ff509e4b0d0a39fc63d07076d340ea9d6a2a848c3a7c7e74ce",
       "path": "dsh/apps/cli/lib/bin.js",
       "launch": {
         "type": "node",

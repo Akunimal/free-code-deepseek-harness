@@ -164,7 +164,7 @@ describe('DeepSeek Messages stream contract — translation', () => {
     await expect(collect(translate(of(
       started(), blockStart(0, { type: 'tool_use', id: 'call_8', name: 'search', input: {} }),
       delta(0, { type: 'input_json_delta', partial_json: '{oops' }), blockStop(0), messageDelta('tool_use'), stopped,
-    ), MODEL))).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' });
+    ), MODEL))).rejects.toMatchObject({ code: 'INVALID_TOOL_ARGUMENTS' });
   });
 
   it('reports STREAM_CLOSED when a provider ends before message_stop', async () => {

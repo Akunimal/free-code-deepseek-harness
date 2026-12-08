@@ -20,18 +20,22 @@ for (const token of required) {
   if (!source.includes(token)) throw new Error('conversation bundle missing Hermes ' + token);
 }
 
-const panel = emittedRegion(source, 'skeleton/ConversationMainPanel.tsx');
-if (!/PhoenixBackground,[\s\S]*working: session\?\.running === true/.test(panel)) {
+const hasRegions = source.includes('//#region ');
+const panel = hasRegions ? emittedRegion(source, 'skeleton/ConversationMainPanel.tsx') : source;
+if (!/PhoenixBackground,[\s\S]*?working:\s*session\?\.running\s*===\s*true/.test(panel)) {
   throw new Error('conversation bundle is disconnected from live turn state');
 }
 
-const cssRegion = emittedRegion(source, 'ConversationRoot.module.css.mjs');
-const literal = cssRegion.match(/const css\$\d+ = ("(?:\\.|[^"\\])*");/)?.[1];
-if (!literal) throw new Error('missing production CSS');
-const css = JSON.parse(literal);
-const isolated = /isolation:isolate/.test(css);
-const nonInteractive = /phoenixBackground\{[^}]*z-index:0[^}]*pointer-events:none/.test(css);
-const foregroundAbove = /:not\([^)]*phoenixBackground\)\{z-index:1/.test(css);
+let css = source;
+if (hasRegions) {
+  const cssRegion = emittedRegion(source, 'ConversationRoot.module.css.mjs');
+  const literal = cssRegion.match(/const css\$\d+ = ("(?:\\.|[^"\\])*");/)?.[1];
+  if (!literal) throw new Error('missing production CSS');
+  css = JSON.parse(literal);
+}
+const isolated = /isolation:\s*isolate/.test(css);
+const nonInteractive = /phoenixBackground\{[^}]*z-index:\s*0[^}]*pointer-events:\s*none/.test(css);
+const foregroundAbove = /:not\([^)]*phoenixBackground\)\{z-index:\s*1/.test(css);
 if (!isolated || !nonInteractive || !foregroundAbove) {
   throw new Error('unsafe Hermes background stacking');
 }

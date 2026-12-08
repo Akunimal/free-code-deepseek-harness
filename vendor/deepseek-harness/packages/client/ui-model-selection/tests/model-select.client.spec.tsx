@@ -238,10 +238,13 @@ describe('shell catalog refresh feedback', () => {
     }
 
     const { unmount } = render(<ModelSelect
+      {...responsiveHooks()}
+      renderSlot={() => null}
       locked={false}
       available
       directory={createSnapshotStore(state())}
       load={vi.fn()}
+      resolveText={resolveText}
       select={vi.fn().mockResolvedValue({ ok: true, value: undefined })}
       t={esT}
     />)
@@ -303,7 +306,7 @@ describe('ModelSelect reasoning effort', () => {
       groups: [{ id: 'deepseek-free', name: 'DeepSeek', models: [currentModel, nextModel] }],
     }))
     const select = vi.fn(async (_selection: ModelSelection) => ({ ok: true as const, value: undefined }))
-    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={select} t={t} />)
+    render(<ModelSelect {...responsiveHooks()} renderSlot={() => null} locked={false} available directory={directory} load={vi.fn()} resolveText={resolveText} select={select} t={t} />)
 
     fireEvent.click(screen.getByRole('button', { name: /DeepSeek-V4-Flash/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
@@ -374,10 +377,13 @@ describe('ModelSelect reasoning effort', () => {
       current: { provider: 'mimo', model: 'mimo-v2.5', reasoningEffort: 'high' },
     }))
     render(<ModelSelect
+      {...responsiveHooks()}
+      renderSlot={() => null}
       locked={false}
       available
       directory={directory}
       load={vi.fn()}
+      resolveText={resolveText}
       select={vi.fn().mockResolvedValue(true)}
       t={t}
     />)
@@ -999,7 +1005,7 @@ describe('ModelSelect free model loading', () => {
   it('names the free models as loading in the trigger and the open menu until one is verified', () => {
     const loading = zh['status.freeModelsLoading']
     const directory = createSnapshotStore(state({ groups: [], status: 'loading' }))
-    render(<ModelSelect locked={false} available directory={directory} load={vi.fn()} select={vi.fn()} t={t} />)
+    render(<ModelSelect {...responsiveHooks()} renderSlot={() => null} locked={false} available directory={directory} load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
     fireEvent.click(screen.getByRole('button', { name: loading }))
     fireEvent.click(screen.getByRole('menuitem', { name: /模型/ }))
     expect(screen.getByRole('status').textContent).toBe(loading)

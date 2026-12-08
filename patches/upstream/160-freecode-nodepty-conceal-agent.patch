@@ -6,16 +6,16 @@ index 68e7f032cb3..ee891eabdaf 100644
               this._outSocket.on('data', function () {
                   _this._conoutSocketWorker.dispose();
               });
-++@@ -219,7 +219,11 @@
-++         }
-++         return new Promise(function (resolve) {
-++-            var agent = (0, child_process_1.fork)(path.join(__dirname, 'conpty_console_list_agent'), [_this._innerPid.toString()]);
-+++            // FreeCode: conceal the cleanup agent console on Windows. fork()
-+++            // defaults to windowsHide:false, so node.exe (a console app)
-+++            // flashes a visible window every time a PTY session closes.
-+++            // silent:true keeps stdio piped; IPC (process.send) is unaffected.
-+++            var agent = (0, child_process_1.fork)(path.join(__dirname, 'conpty_console_list_agent'), [_this._innerPid.toString()], { silent: true, windowsHide: true });
-++             agent.on('message', function (message) {
-++                 clearTimeout(timeout);
-++                 resolve(message.consoleProcessList);
-++             });
++@@ -219,7 +219,11 @@
++         }
++         return new Promise(function (resolve) {
++-            var agent = (0, child_process_1.fork)(path.join(__dirname, 'conpty_console_list_agent'), [_this._innerPid.toString()]);
+++            // FreeCode: conceal the cleanup agent console on Windows. fork()
+++            // defaults to windowsHide:false, so node.exe (a console app)
+++            // flashes a visible window every time a PTY session closes.
+++            // silent:true keeps stdio piped; IPC (process.send) is unaffected.
+++            var agent = (0, child_process_1.fork)(path.join(__dirname, 'conpty_console_list_agent'), [_this._innerPid.toString()], { silent: true, windowsHide: true });
++             agent.on('message', function (message) {
++                 clearTimeout(timeout);
++                 resolve(message.consoleProcessList);
++             });

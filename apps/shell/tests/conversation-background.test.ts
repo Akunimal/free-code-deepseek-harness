@@ -144,7 +144,7 @@ describe('Hermes conversation activity background', () => {
       const path=join(scratch,'packages/client/ui-conversation/lib/client.js');mkdirSync(dirname(path),{recursive:true})
       for(const [label,bytes,expected] of [
         ['real',source,0],
-        ['disconnected',source.replace('working: session?.running === true','working: false'),1],
+        ['disconnected',source.replace(/working:\s*session\?\.running\s*===\s*true/,'working:false'),1],
         ['license',source.replaceAll('github.com/fathah','removed-attribution'),1],
       ] as const) {
         writeFileSync(path,bytes)

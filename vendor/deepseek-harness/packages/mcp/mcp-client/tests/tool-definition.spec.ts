@@ -91,7 +91,7 @@ describe('MCP result callback adaptation', () => {
       await ctx.plugin(NativeToolRegistry)
       const call = vi.fn(async () => raw)
       ctx.tools.register(createMcpToolDefinition(ctx, {
-        name: 'native_window', rawName: 'window', description: 'Read the selected window.',
+        name: 'native_window', rawName: 'window', serverName: 'native', description: 'Read the selected window.',
         inputSchema: { type: 'object' }, taskRequired, call,
       }))
       const result = await executeToolFixture(ctx, {

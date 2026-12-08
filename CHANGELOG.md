@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.5 — Stable / Estable — 2026-12-08
+
+See [bilingual release notes / notas bilingües](release-notes-v1.0.5.md).
+
+- Synced upstream DSH to `0.2.3-alpha.4` (ABI 149, 36-patch stack) and updated `opencode2api` to `v1.5.2`.
+- Removed Tesseract/OCR logic and obsolete LocalAI script sync (`syncScriptsFromLocalAI`, `sync-metadata.json`).
+- Gateway resilience: HTTP 410 `model_retired`, `tool_leak` detection, defensive `finish_reason: 'tool_calls'`, wire payload sanitizer + egress assertion, dynamic first-content timeout, and loop circuit breaker.
+- Live `/v1/models` catalog discovery and automatic `QUOTA`/`404`/`410` fallback to the largest-context healthy model with UI toast and `cordis.patch.yml` pruning.
+- Agent Teamwork / subagent `flash-pool` routing with 30-minute per-worker affinity, round-robin distribution, and transparent `429`/`404`/`410`/`502`/`503` failover.
+- Native Tray status overlay badge (green/yellow/red/gray) polling `/readyz` every 10s.
+- Optimized NSIS packaging exclusions and fast process-running check (`installer.nsh`).
+
 ## 1.0.4 — Stable / Estable — 2026-11-10
 
 See [bilingual release notes / notas bilingües](release-notes-v1.0.4.md).

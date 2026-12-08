@@ -1,5 +1,6 @@
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { extractTeamworkRouting, TeamworkPoolRouter } from './teamwork-pool.js'
 
 /**
  * The free model lane reshapes requests to look like the OpenCode CLI: harness tools get opaque
@@ -135,35 +136,24 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
   })
 }
 
-async function handle(req: IncomingMessage, res: ServerResponse, options: ToolNameBridgeOptions): Promise<void> {
-  const path = req.url ?? '/'
-  if (!path.startsWith('/') || path.startsWith('//')) {
-    res.writeHead(400).end()
-    return
-  }
-  const upstreamUrl = new URL(path, options.target())
-  if (upstreamUrl.protocol !== 'http:' || !LOOPBACK_HOSTS.has(upstreamUrl.hostname)) {
-    throw new Error('bridge target is not a loopback http gateway')
-  }
-  const body = await readBody(req)
-  let map: ToolNameMap = new Map()
-  if (req.method === 'POST' && upstreamUrl.pathname.endsWith('/chat/completions') && body.length > 0) {
-    try {
-      map = buildToolNameMap(declaredToolNames(JSON.parse(body.toString('utf8'))))
-    } catch {
-      // Not JSON: forwarded unchanged with no mapping.
-    }
-  }
-  const headers: Record<string, string | string[]> = {}
-  for (const [key, value] of Object.entries(req.headers)) {
-    if (value !== undefined && !SKIPPED_REQUEST_HEADERS.has(key)) headers[key] = value
-  }
-  headers['accept-encoding'] = 'identity'
-  if (body.length > 0) headers['content-length'] = String(body.length)
-
-  await new Promise<void>((resolve, reject) => {
-    const upstream = httpRequest(upstreamUrl, { method: req.method, headers }, (up) => {
+async function forwardOnce(
+  upstreamUrl: URL,
+  method: string | undefined,
+  headers: Record<string, string | string[]>,
+  body: Buffer,
+  map: ToolNameMap,
+  res: ServerResponse,
+  retryableStatuses: ReadonlySet<number> | null,
+): Promise<{ retriedStatus: number | null }> {
+  return new Promise<{ retriedStatus: number | null }>((resolve, reject) => {
+    const upstream = httpRequest(upstreamUrl, { method, headers }, (up) => {
       const status = up.statusCode ?? 502
+      if (retryableStatuses && retryableStatuses.has(status)) {
+        up.resume()
+        up.on('end', () => resolve({ retriedStatus: status }))
+        up.on('error', reject)
+        return
+      }
       const type = String(up.headers['content-type'] ?? '')
       const out: Record<string, string | string[]> = {}
       for (const [key, value] of Object.entries(up.headers)) {
@@ -173,6 +163,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, options: ToolNa
       if (map.size === 0 || status >= 400 || !(type.includes('text/event-stream') || type.includes('application/json'))) {
         res.writeHead(status, out)
         up.pipe(res)
+        up.on('end', () => resolve({ retriedStatus: null }))
         return
       }
       delete out['content-length']
@@ -183,7 +174,10 @@ async function handle(req: IncomingMessage, res: ServerResponse, options: ToolNa
           const text = rewriter.push(chunk)
           if (text.length > 0) res.write(text)
         })
-        up.on('end', () => res.end(rewriter.flush()))
+        up.on('end', () => {
+          res.end(rewriter.flush())
+          resolve({ retriedStatus: null })
+        })
         return
       }
       const parts: Buffer[] = []
@@ -199,21 +193,131 @@ async function handle(req: IncomingMessage, res: ServerResponse, options: ToolNa
         }
         res.writeHead(status, { ...out, 'content-length': String(payload.length) })
         res.end(payload)
+        resolve({ retriedStatus: null })
       })
     })
     upstream.on('error', reject)
     res.on('close', () => {
       upstream.destroy()
-      resolve()
+      resolve({ retriedStatus: null })
     })
     upstream.end(body)
   })
 }
 
+const RETRYABLE_POOL_STATUSES = new Set([429, 404, 410, 502, 503])
+
+async function handle(
+  req: IncomingMessage,
+  res: ServerResponse,
+  options: ToolNameBridgeOptions,
+  poolRouter: TeamworkPoolRouter,
+): Promise<void> {
+  const path = req.url ?? '/'
+  if (!path.startsWith('/') || path.startsWith('//')) {
+    res.writeHead(400).end()
+    return
+  }
+  const upstreamUrl = new URL(path, options.target())
+  if (upstreamUrl.protocol !== 'http:' || !LOOPBACK_HOSTS.has(upstreamUrl.hostname)) {
+    throw new Error('bridge target is not a loopback http gateway')
+  }
+  const body = await readBody(req)
+  const headers: Record<string, string | string[]> = {}
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value !== undefined && !SKIPPED_REQUEST_HEADERS.has(key)) headers[key] = value
+  }
+  headers['accept-encoding'] = 'identity'
+
+  // Inject virtual flash-pool model into /v1/models responses
+  if (req.method === 'GET' && upstreamUrl.pathname.endsWith('/v1/models')) {
+    await new Promise<void>((resolve, reject) => {
+      const upstream = httpRequest(upstreamUrl, { method: req.method, headers }, (up) => {
+        const status = up.statusCode ?? 502
+        const out: Record<string, string | string[]> = {}
+        for (const [key, value] of Object.entries(up.headers)) {
+          if (value !== undefined && !SKIPPED_RESPONSE_HEADERS.has(key)) out[key] = value
+        }
+        const parts: Buffer[] = []
+        up.on('data', (chunk: Buffer) => parts.push(chunk))
+        up.on('error', reject)
+        up.on('end', () => {
+          const raw = Buffer.concat(parts)
+          let payload = raw
+          if (status === 200) {
+            try {
+              const json: unknown = JSON.parse(raw.toString('utf8'))
+              if (poolRouter.injectFlashPoolModel(json)) {
+                payload = Buffer.from(JSON.stringify(json), 'utf8')
+                delete out['content-length']
+              }
+            } catch {
+              // Forward raw body
+            }
+          }
+          res.writeHead(status, { ...out, 'content-length': String(payload.length) })
+          res.end(payload)
+          resolve()
+        })
+      })
+      upstream.on('error', reject)
+      upstream.end(body)
+    })
+    return
+  }
+
+  let map: ToolNameMap = new Map()
+  let parsedBody: Record<string, unknown> | null = null
+  if (req.method === 'POST' && upstreamUrl.pathname.endsWith('/chat/completions') && body.length > 0) {
+    try {
+      const parsed: unknown = JSON.parse(body.toString('utf8'))
+      if (parsed && typeof parsed === 'object') {
+        parsedBody = parsed as Record<string, unknown>
+        map = buildToolNameMap(declaredToolNames(parsedBody))
+      }
+    } catch {
+      // Not JSON: forwarded unchanged with no mapping.
+    }
+  }
+
+  const routing = parsedBody ? extractTeamworkRouting(req.headers, parsedBody) : { isPool: false, agentKey: '' }
+  if (!routing.isPool || !parsedBody) {
+    if (body.length > 0) headers['content-length'] = String(body.length)
+    await forwardOnce(upstreamUrl, req.method, headers, body, map, res, null)
+    return
+  }
+
+  const excluded = new Set<string>()
+  const maxAttempts = 3
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const chosen = await poolRouter.pickModel(options.target(), routing.agentKey, excluded)
+    const attemptBody = chosen
+      ? Buffer.from(JSON.stringify({ ...parsedBody, model: chosen }), 'utf8')
+      : body
+    const attemptHeaders = { ...headers, 'content-length': String(attemptBody.length) }
+    const isLast = attempt === maxAttempts - 1 || !chosen
+    const { retriedStatus } = await forwardOnce(
+      upstreamUrl,
+      req.method,
+      attemptHeaders,
+      attemptBody,
+      map,
+      res,
+      isLast ? null : RETRYABLE_POOL_STATUSES,
+    )
+    if (retriedStatus === null) return
+    if (chosen) {
+      poolRouter.recordFailure(chosen, retriedStatus)
+      excluded.add(chosen)
+    }
+  }
+}
+
 /** Start the in-process bridge on a free loopback port. */
 export function startToolNameBridge(options: ToolNameBridgeOptions): Promise<ToolNameBridge> {
+  const poolRouter = new TeamworkPoolRouter()
   const server = createServer((req, res) => {
-    handle(req, res, options).catch((error: unknown) => {
+    handle(req, res, options, poolRouter).catch((error: unknown) => {
       // Never log bodies or headers: they carry prompts and keys.
       options.log?.('warn', 'tool-name bridge request failed', { error: String(error) })
       if (res.headersSent) {

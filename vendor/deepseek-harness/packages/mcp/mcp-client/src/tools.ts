@@ -12,7 +12,7 @@
  * @module
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { specTypeSchemas, type Client, type ImageContent, type JsonSchemaType, type Tool } from '@modelcontextprotocol/client'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv'
@@ -289,7 +289,7 @@ export async function syncTools(
       outputSchema: tool.outputSchema,
       taskRequired: tool.execution?.taskSupport === 'required',
       ...(opts.projectActivation === undefined ? {} : { projectActivation: opts.projectActivation }),
-      ...(opts.projectActivationState === undefined ? {} : { projectActivationState: opts.projectActivationState }),
+      ...(projectActivationState === undefined ? {} : { projectActivationState }),
       ...(activationTool === undefined || opts.projectActivation === undefined ? {} : {
         activateProject: (project: string, execution: ToolExecution) => client.callTool(
           {
@@ -605,56 +605,67 @@ function createExecutor(
 ): ToolDefinition['execute'] {
   const { rawName, taskRequired } = options
   return async (args: unknown, exec: ToolExecution) => {
-    if (taskRequired) {
-      throw new McpToolError(`Tool "${rawName}" requires task-based execution, which this bridge does not support`, 'MCP_UNSUPPORTED_TASK_EXECUTION')
-    }
-    const argsObj = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>
-    const rawResult = options.projectActivation === undefined
-      ? await options.call(argsObj, exec)
-      : await withProjectActivation<ProjectActivationResult, ToolExecution>({
-          rawName,
-          args: argsObj,
-          execution: exec,
-          project: exec.cwd,
-          config: options.projectActivation,
-          state: options.projectActivationState,
-          call: async (callArgs, execution) => await options.call(callArgs, execution) as ProjectActivationResult,
-          ...(options.activateProject === undefined ? {} : {
-            activate: async (project, execution) => await options.activateProject!(project, execution) as ProjectActivationResult,
-          }),
-          activationError: (message) => new McpToolError(message, 'MCP_TOOL_ERROR'),
-        })
-    const parsed = specTypeSchemas.CallToolResult['~standard'].validate(rawResult)
-    if (parsed.issues !== undefined) {
-      throw new McpToolError(`Tool "${rawName}" returned an invalid MCP result: ${parsed.issues.map(issue => issue.message).join('; ')}`, 'MCP_INVALID_RESULT')
-    }
-    const result = parsed.value
+    const requestId = exec.callId || randomUUID()
+    const startedAt = performance.now()
+    try {
+      if (taskRequired) {
+        throw new McpToolError(`Tool "${rawName}" requires task-based execution, which this bridge does not support`, 'MCP_UNSUPPORTED_TASK_EXECUTION')
+      }
+      const argsObj = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>
+      const rawResult = options.projectActivation === undefined
+        ? await options.call(argsObj, exec)
+        : await withProjectActivation<ProjectActivationResult, ToolExecution>({
+            rawName,
+            args: argsObj,
+            execution: exec,
+            project: projectPathFor(exec),
+            config: options.projectActivation,
+            state: options.projectActivationState,
+            call: async (callArgs, execution) => await options.call(callArgs, execution) as ProjectActivationResult,
+            ...(options.activateProject === undefined ? {} : {
+              activate: async (project, execution) => await options.activateProject!(project, execution) as ProjectActivationResult,
+            }),
+            activationError: activationFailure,
+          })
+      const parsed = specTypeSchemas.CallToolResult['~standard'].validate(rawResult)
+      if (parsed.issues !== undefined) {
+        throw new McpToolError(`Tool "${rawName}" returned an invalid MCP result: ${parsed.issues.map(issue => issue.message).join('; ')}`, 'MCP_INVALID_RESULT')
+      }
+      const result = parsed.value
 
-    const content = result.content as unknown as JsonValue[]
-    const text = extractText(content, rawName)
+      const content = result.content as unknown as JsonValue[]
+      const text = extractText(content, rawName)
 
-    // MCP isError → throw so ToolRuntime produces an isError result for the model.
-    if (result.isError === true) {
-      throw new McpToolError(text, 'MCP_TOOL_ERROR')
-    }
+      // MCP isError → throw so ToolRuntime produces an isError result for the model.
+      if (result.isError === true) {
+        throw new McpToolError(text, 'MCP_TOOL_ERROR')
+      }
 
-    const value: McpResult = {
-      content,
-      ...result.structuredContent !== undefined
-        ? { structuredContent: result.structuredContent as JsonValue }
-        : {},
+      const value: McpResult = {
+        content,
+        ...result.structuredContent !== undefined
+          ? { structuredContent: result.structuredContent as JsonValue }
+          : {},
+      }
+      if (!containsImage(content)) {
+        logToolCall(ctx, options, requestId, startedAt, 'success')
+        return value
+      }
+      const { content: projected, attachments } = await prepareImageProjection(ctx, exec, content, rawName)
+      const admitted: McpResult = attachments === undefined ? value : {
+        ...value,
+        content: content.map((block, index) => {
+          const ref = attachments.get(index)
+          return ref === undefined || !isRecord(block) ? block : { ...block, attachment: { ...ref } }
+        }),
+      }
+      projections.set(exec, { value: admitted, content: projected })
+      logToolCall(ctx, options, requestId, startedAt, 'success')
+      return admitted
+    } catch (error) {
+      logToolCall(ctx, options, requestId, startedAt, classifyToolCallFailure(error), error)
+      throw error
     }
-    if (!containsImage(content)) return value
-    const { content: projected, attachments } = await prepareImageProjection(ctx, exec, content, rawName)
-    const admitted: McpResult = attachments === undefined ? value : {
-      ...value,
-      content: content.map((block, index) => {
-        const ref = attachments.get(index)
-        return ref === undefined || !isRecord(block) ? block : { ...block, attachment: { ...ref } }
-      }),
-    }
-    projections.set(exec, { value: admitted, content: projected })
-    return admitted
   }
 }
 

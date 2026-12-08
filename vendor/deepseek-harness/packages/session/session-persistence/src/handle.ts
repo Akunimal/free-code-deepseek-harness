@@ -30,6 +30,8 @@ export interface SessionHandleReadResult {
   readonly eventState: SessionSeedEventState
   /** Event values in a caller-owned outer array. */
   readonly events: readonly SessionEvent[]
+  /** Present when an interrupted/corrupt tail was discarded from this read-only prefix. */
+  readonly recovery?: SessionHandleReadRecovery
 }
 
 /** Options for {@link SessionHandle.append}. */

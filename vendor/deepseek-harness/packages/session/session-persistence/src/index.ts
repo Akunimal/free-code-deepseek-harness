@@ -23,6 +23,7 @@ export type {
   SessionHandleReadOptions,
   SessionHandleReadResult,
 } from './handle.ts'
+export type { SessionHandleReadRecovery } from './recovery.ts'
 export {
   SessionAlreadyExistsError,
   SessionAlreadyOwnedError,

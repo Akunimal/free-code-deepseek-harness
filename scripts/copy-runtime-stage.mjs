@@ -49,6 +49,8 @@ fs.cpSync(source, destination, {
     // workspace links can require symlink privileges when copied on Windows,
     // so omit only that development-only dependency tree from the payload.
     if (parts[0] === 'benchmarks' && parts[1] === 'node_modules') return false;
+    if (parts[0] === 'node_modules' && parts[1] === '@deepseek-ai' && parts[2] === 'dsh-benchmarks') return false;
+    if (parts[0] === 'node_modules' && parts[1] === 'tsc-compat') return false;
     return !(parts[0] === 'node_modules' && PNM_EXCLUDE.has(parts[1]));
   },
 });

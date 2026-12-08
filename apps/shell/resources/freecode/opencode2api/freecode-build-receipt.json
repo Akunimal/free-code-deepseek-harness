@@ -1,7 +1,7 @@
 {
-    "arch":  "x64",
-    "sha256":  "fffb6edcd48e988355065678f438266216e55d3170464485aef51d3ef38959ea",
-    "generatedAt":  "2026-11-05T06:17:00Z",
-    "version":  "1.4.7",
-    "platform":  "win32"
+  "arch": "x64",
+  "sha256": "b6ae92aea71f7de15a31551f24d18cd33e10b3ecdc9b71006a4100004f323605",
+  "generatedAt": "2026-12-07T10:08:45Z",
+  "version": "1.5.2",
+  "platform": "win32"
 }

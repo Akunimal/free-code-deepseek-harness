@@ -257,6 +257,24 @@ export async function findFreePort(host = '127.0.0.1'): Promise<number> {
   });
 }
 
+async function fetchLiveModelIds(baseUrl: string, fallbackIds: readonly string[]): Promise<readonly string[]> {
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/+$/u, '')}/v1/models`, {
+      signal: AbortSignal.timeout(3000),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { data?: Array<{ id?: unknown }> };
+      const ids = Array.isArray(json?.data)
+        ? json.data.map((m) => (typeof m?.id === 'string' ? m.id.trim() : '')).filter(Boolean)
+        : [];
+      if (ids.length > 0) return ids;
+    }
+  } catch {
+    // Fall back to static models.json list
+  }
+  return fallbackIds;
+}
+
 export class GatewayManager {
   private currentGateway: GatewayHealth | null = null;
   private healthCheckInterval: NodeJS.Timeout | null = null;
@@ -286,9 +304,10 @@ export class GatewayManager {
       console.log(`[GatewayManager] ✅ Usando gateway local: ${gateway.url}`);
       this.startHealthMonitoring();
       const port = parseInt(new URL(gateway.url).port || '80', 10);
-      const modelIds = this.config?.resourcesDir
+      const staticIds = this.config?.resourcesDir
         ? loadModelIds(this.config.resourcesDir)
         : ['deepseek-v4.1-flash-free'];
+      const modelIds = await fetchLiveModelIds(gateway.url, staticIds);
       this.activeInstance = {
         url: `${gateway.url}/v1`,
         baseUrl: gateway.url,
@@ -400,57 +419,6 @@ export class GatewayManager {
 }
 
 export const globalGatewayManager = new GatewayManager();
-
-// ===========================================================================
-// FASE 3: Sincronización de Scripts desde C:\LocalAI
-// ===========================================================================
-
-export async function syncScriptsFromLocalAI(targetDir?: string): Promise<void> {
-  const sourcePath = 'C:\\LocalAI\\opencode-gateway\\scripts';
-  const targetPath =
-    targetDir || join(process.cwd(), 'apps', 'shell', 'resources', 'freecode', 'oc-gateway', 'scripts');
-
-  const requiredFiles = [
-    'proxy.js',
-    'chat-coordinator.js',
-    'chat-upstream.js',
-    'mimo-sanitizer.js',
-    'sse-parser.js',
-  ];
-
-  console.log('[Sync] Sincronizando scripts desde C:\\LocalAI...');
-
-  for (const file of requiredFiles) {
-    const source = join(sourcePath, file);
-    const target = join(targetPath, file);
-
-    try {
-      if (existsSync(source)) {
-        copyFileSync(source, target);
-        console.log(`[Sync] ✅ Copiado: ${file}`);
-      } else {
-        console.warn(`[Sync] ⚠️ No encontrado: ${file}`);
-      }
-    } catch (error: any) {
-      console.error(`[Sync] ❌ Error copiando ${file}:`, error.message);
-    }
-  }
-
-  // Guardar metadata de sincronización
-  const metadata = {
-    version: '2.1.0',
-    lastSync: new Date().toISOString(),
-    sourceHash: 'local-ai-1.4.5',
-    files: requiredFiles,
-  };
-
-  try {
-    writeFileSync(join(targetPath, 'sync-metadata.json'), JSON.stringify(metadata, null, 2), 'utf8');
-    console.log('[Sync] Metadata guardada en sync-metadata.json');
-  } catch (error: any) {
-    console.error('[Sync] Error guardando metadata:', error.message);
-  }
-}
 
 // ===========================================================================
 // FASE 4: Configuraciones Auto-Adaptativas y Stack Embebido
@@ -787,7 +755,7 @@ export async function startEmbeddedOcGateway(params: {
       throw new Error(`oc-gateway proxy failed to answer healthz within ${readyTimeout}ms`);
     }
 
-    const modelIds = loadModelIds(config.resourcesDir);
+    const modelIds = await fetchLiveModelIds(`http://127.0.0.1:${proxyPort}`, loadModelIds(config.resourcesDir));
 
     const stop = async (): Promise<void> => {
       for (const child of children) {

@@ -481,8 +481,8 @@ async function exec(
       // as ripgrep reads a pipe on standard input instead of its working directory.
       const options = { cwd, detached: process.platform !== 'win32' }
       const child = input === undefined
-        ? spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
-        : spawn(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] })
+        ? spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+        : spawn(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
       // Both streams are read until the command exits; each keeps its last `tailBytes` bytes.
       const output = { stdout: new OutputTail(tailBytes), stderr: new OutputTail(tailBytes) }
       let failure: Error | undefined

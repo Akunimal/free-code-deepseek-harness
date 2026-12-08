@@ -7,7 +7,7 @@ import type { McpRuntimeStatus } from '@freecode/shared-types';
 import { createShellRuntime, ShellRuntime } from './runtime.js';
 import { createSecretStore, ensureSecret } from './secret-store.js';
 import { seedProviders } from './provider-seeder.js';
-import { startOcGateway, type OcGatewayInstance, GatewayManager, syncScriptsFromLocalAI, globalGatewayManager } from './oc-gateway.js';
+import { startOcGateway, type OcGatewayInstance, GatewayManager, globalGatewayManager } from './oc-gateway.js';
 import { startToolNameBridge, type ToolNameBridge } from './tool-name-bridge.js';
 import { sanitizeAndRetireLegacyPlugins } from './plugin-deployer.js';
 import type { ModelCatalog } from './model-refresher.js';
@@ -850,20 +850,37 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+type GatewayTrayStatus = 'green' | 'yellow' | 'red' | 'gray';
+let gatewayTrayStatus: GatewayTrayStatus = 'gray';
+let gatewayStatusTimer: NodeJS.Timeout | null = null;
+
+function loadTrayIcon(status: GatewayTrayStatus): Electron.NativeImage {
+  const resDir = resourcesDir();
+  const statusIconPath = join(resDir, `tray-${status}.png`);
+  if (existsSync(statusIconPath)) {
+    return nativeImage.createFromPath(statusIconPath);
+  }
+  const fallbackPath = join(resDir, 'tray.png');
+  return existsSync(fallbackPath) ? nativeImage.createFromPath(fallbackPath) : nativeImage.createEmpty();
+}
+
 function updateTrayMenu(): void {
   const activityLabel = updateActivity === 'downloading'
     ? t('tray.updateDownloading')
     : updateActivity === 'installing'
       ? t('tray.updateInstalling')
       : null;
+  const gatewayLabel = t(`tray.gateway.${gatewayTrayStatus}`);
   const mcpSummary = mcpTraySummary();
-  tray?.setToolTip([activityLabel, mcpSummary].filter((value): value is string => value !== null).join(' · ') || t('tray.tooltip'));
+  tray?.setToolTip([gatewayLabel, activityLabel, mcpSummary].filter((value): value is string => value !== null).join(' · ') || t('tray.tooltip'));
   const activityItems: Electron.MenuItemConstructorOptions[] = activityLabel
     ? [{ label: activityLabel, enabled: false }, { type: 'separator' }]
     : [];
+  const gatewayItem: Electron.MenuItemConstructorOptions[] = [{ label: gatewayLabel, enabled: false }, { type: 'separator' }];
   const mcpItem = mcpSummary === null ? [] : [{ label: mcpSummary, enabled: false } satisfies Electron.MenuItemConstructorOptions, { type: 'separator' as const }];
   tray?.setContextMenu(
     Menu.buildFromTemplate([
+      ...gatewayItem,
       ...activityItems,
       ...mcpItem,
       { label: t('tray.show'), click: () => showMainWindowFromTray() },
@@ -905,13 +922,51 @@ function notifyUpdateInstalling(): void {
   }
 }
 
+async function refreshGatewayTrayStatus(): Promise<void> {
+  if (shuttingDown || !tray) return;
+  const gw = runtime?.ocGateway;
+  let nextStatus: GatewayTrayStatus = 'gray';
+  if (gw?.port) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${gw.port}/readyz`, {
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!res.ok) {
+        nextStatus = 'red';
+      } else {
+        const data = await res.json() as {
+          ready?: boolean;
+          degraded_causes?: unknown[];
+          circuit_breakers?: Record<string, { remainingMs?: number }>;
+        };
+        const hasOpenBreaker = Object.values(data?.circuit_breakers ?? {}).some((b) => (b?.remainingMs ?? 0) > 0);
+        const hasDegraded = Array.isArray(data?.degraded_causes) && data.degraded_causes.length > 0;
+        nextStatus = data?.ready ? (hasOpenBreaker || hasDegraded ? 'yellow' : 'green') : 'red';
+      }
+    } catch {
+      nextStatus = 'red';
+    }
+  }
+  if (nextStatus !== gatewayTrayStatus) {
+    gatewayTrayStatus = nextStatus;
+    try {
+      tray.setImage(loadTrayIcon(nextStatus));
+    } catch {
+      // Ignore transient tray image errors during shutdown
+    }
+    updateTrayMenu();
+  }
+}
+
 function createTray(): void {
-  const iconPath = join(resourcesDir(), 'tray.png');
-  const icon = existsSync(iconPath)
-    ? nativeImage.createFromPath(iconPath)
-    : nativeImage.createEmpty();
+  const icon = loadTrayIcon(gatewayTrayStatus);
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   updateTrayMenu();
+  if (!gatewayStatusTimer) {
+    gatewayStatusTimer = setInterval(() => { void refreshGatewayTrayStatus(); }, 10_000);
+    gatewayStatusTimer.unref();
+  }
+  void refreshGatewayTrayStatus();
   // Windows fires 'click' for single-click and 'double-click' for double;
   // both should restore. macOS uses tray-click on the menu bar icon. All
   // routes through showMainWindowFromTray so a destroyed window recreates.
@@ -1068,9 +1123,6 @@ app.whenReady().then(async () => {
   sanitizeAndRetireLegacyPlugins({
     userDataDir,
   });
-
-  // 1. Sincronizar scripts primero (si existe C:\LocalAI)
-  await syncScriptsFromLocalAI(join(resources, 'oc-gateway', 'scripts'));
 
   let ocGateway: OcGatewayInstance | undefined;
   try {
@@ -1277,6 +1329,7 @@ app.on('before-quit', async (e) => {
       if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
       if (refreshRetryTimer) { clearTimeout(refreshRetryTimer); refreshRetryTimer = null; }
       if (refreshIntervalId) { clearInterval(refreshIntervalId); refreshIntervalId = null; }
+      if (gatewayStatusTimer) { clearInterval(gatewayStatusTimer); gatewayStatusTimer = null; }
       globalGatewayManager.cleanup();
       await embeddedBrowser?.close();
       embeddedBrowser = null;

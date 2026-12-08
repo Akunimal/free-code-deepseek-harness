@@ -38,6 +38,11 @@ export const zh = {
   'search.empty': '没有匹配的模型。',
   'empty.models': '暂无可用模型',
   'empty.efforts': '当前模型未提供推理等级。',
+  'capacity.context': '{tokens} 上下文',
+  'capacity.output': '{tokens} 输出',
+  'blocked.noModels': '当前没有可用的模型。请在设置中添加提供商或检查网关状态。',
+  'blocked.choose': '请先选择一个可用模型后再发送消息。',
+  'blocked.unavailable': '当前所选模型不可用。请选择其他可用模型后再试。',
 } satisfies Record<string, string>
 
 /** The model namespace key union. */
@@ -73,6 +78,11 @@ export const en = {
   'search.empty': 'No matching models.',
   'empty.models': 'No models available.',
   'empty.efforts': 'This model provides no reasoning effort levels.',
+  'capacity.context': '{tokens} context',
+  'capacity.output': '{tokens} output',
+  'blocked.noModels': 'No models are currently available. Check your providers or gateway.',
+  'blocked.choose': 'Select an available model before sending a message.',
+  'blocked.unavailable': 'The selected model is currently unavailable. Choose another model.',
 } satisfies Record<ModelKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -86,9 +96,12 @@ export const ja = {
   'trigger.selectAria': 'モデルを選択',
   'trigger.aria': 'モデルを選択、現在 {model}',
   'trigger.ariaEffort': 'モデルを選択、現在 {model}、推論強度 {effort}',
+  'trigger.ariaThinking': 'モデルを選択、現在 {model}、思考 {effort}',
   'menu.aria': 'モデルと推論強度',
+  'menu.ariaThinking': 'モデルと思考',
   'menu.model': 'モデル',
   'menu.effort': '強度',
+  'menu.thinking': '思考',
   'effort.providerDefault': 'デフォルト',
   'status.loading': 'モデル一覧を更新中…',
   'status.catalogRefreshing': 'Updating catalog…',
@@ -102,6 +115,11 @@ export const ja = {
   'search.empty': '一致するモデルがありません。',
   'empty.models': '利用可能なモデルがありません。',
   'empty.efforts': 'このモデルには推論強度の設定がありません。',
+  'capacity.context': '{tokens} コンテキスト',
+  'capacity.output': '{tokens} 出力',
+  'blocked.noModels': '現在利用可能なモデルがありません。',
+  'blocked.choose': 'メッセージを送信する前にモデルを選択してください。',
+  'blocked.unavailable': '選択したモデルは現在利用できません。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -115,9 +133,12 @@ export const es = {
   'trigger.selectAria': 'Seleccionar modelo',
   'trigger.aria': 'Seleccionar modelo, actual {model}',
   'trigger.ariaEffort': 'Seleccionar modelo, {model} actual, esfuerzo de razonamiento {effort}',
+  'trigger.ariaThinking': 'Seleccionar modelo, {model} actual, pensamiento {effort}',
   'menu.aria': 'Esfuerzo de modelo y razonamiento.',
+  'menu.ariaThinking': 'Modelo y pensamiento',
   'menu.model': 'modelo',
   'menu.effort': 'Esfuerzo',
+  'menu.thinking': 'Pensamiento',
   'effort.providerDefault': 'Predeterminado',
   'status.loading': 'Lista de modelos refrescante...',
   'status.catalogRefreshing': 'Actualizando catálogo…',
@@ -131,6 +152,11 @@ export const es = {
   'search.empty': 'No hay modelos coincidentes.',
   'empty.models': 'No hay modelos disponibles.',
   'empty.efforts': 'Este modelo no proporciona niveles de esfuerzo de razonamiento.',
+  'capacity.context': '{tokens} contexto',
+  'capacity.output': '{tokens} salida',
+  'blocked.noModels': 'No hay modelos disponibles en este momento.',
+  'blocked.choose': 'Selecciona un modelo disponible antes de enviar un mensaje.',
+  'blocked.unavailable': 'El modelo seleccionado no está disponible. Elige otro modelo.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -144,9 +170,12 @@ export const fr = {
   'trigger.selectAria': 'Sélectionnez le modèle',
   'trigger.aria': 'Sélectionnez le modèle, {model} actuel',
   'trigger.ariaEffort': 'Sélectionnez le modèle, {model} actuel, effort de raisonnement {effort}',
+  'trigger.ariaThinking': 'Sélectionnez le modèle, {model} actuel, réflexion {effort}',
   'menu.aria': 'Effort de modélisation et de raisonnement',
+  'menu.ariaThinking': 'Modèle et réflexion',
   'menu.model': 'Modèle',
   'menu.effort': 'Effort',
+  'menu.thinking': 'Réflexion',
   'effort.providerDefault': 'Par défaut',
   'status.loading': 'Liste des modèles actualisée…',
   'status.catalogRefreshing': 'Updating catalog…',
@@ -160,6 +189,11 @@ export const fr = {
   'search.empty': 'Aucun modèle correspondant.',
   'empty.models': 'Aucun modèle disponible.',
   'empty.efforts': 'Ce modèle ne fournit aucun niveau d’effort de raisonnement.',
+  'capacity.context': '{tokens} contexte',
+  'capacity.output': '{tokens} sortie',
+  'blocked.noModels': 'Aucun modèle disponible actuellement.',
+  'blocked.choose': 'Sélectionnez un modèle avant d’envoyer un message.',
+  'blocked.unavailable': 'Le modèle sélectionné est indisponible.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -173,9 +207,12 @@ export const de = {
   'trigger.selectAria': 'Modell auswählen',
   'trigger.aria': 'Modell auswählen, aktuell {model}',
   'trigger.ariaEffort': 'Modell auswählen, aktuell {model}, Argumentationsaufwand {effort}',
+  'trigger.ariaThinking': 'Modell auswählen, aktuell {model}, Denken {effort}',
   'menu.aria': 'Modell- und Argumentationsaufwand',
+  'menu.ariaThinking': 'Modell und Denken',
   'menu.model': 'Modell',
   'menu.effort': 'Aufwand',
+  'menu.thinking': 'Denken',
   'effort.providerDefault': 'Standard',
   'status.loading': 'Erfrischende Modellliste…',
   'status.catalogRefreshing': 'Updating catalog…',
@@ -189,6 +226,11 @@ export const de = {
   'search.empty': 'Keine passenden Modelle.',
   'empty.models': 'Keine Modelle verfügbar.',
   'empty.efforts': 'Dieses Modell liefert keine Argumentationsaufwandsstufen.',
+  'capacity.context': '{tokens} Kontext',
+  'capacity.output': '{tokens} Ausgabe',
+  'blocked.noModels': 'Derzeit sind keine Modelle verfügbar.',
+  'blocked.choose': 'Wählen Sie vor dem Senden ein Modell aus.',
+  'blocked.unavailable': 'Das ausgewählte Modell ist derzeit nicht verfügbar.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -202,9 +244,12 @@ export const ru = {
   'trigger.selectAria': 'Выберите модель',
   'trigger.aria': 'Выберите модель, текущую {model}',
   'trigger.ariaEffort': 'Выберите модель, текущую версию {model}, аргументацию {effort}',
+  'trigger.ariaThinking': 'Выберите модель, текущую {model}, размышление {effort}',
   'menu.aria': 'Модель и рассуждения',
+  'menu.ariaThinking': 'Модель и размышление',
   'menu.model': 'Модель',
   'menu.effort': 'Усилие',
+  'menu.thinking': 'Размышление',
   'effort.providerDefault': 'По умолчанию',
   'status.loading': 'Обновление списка моделей…',
   'status.catalogRefreshing': 'Updating catalog…',
@@ -218,6 +263,11 @@ export const ru = {
   'search.empty': 'Нет подходящих моделей.',
   'empty.models': 'Нет доступных моделей.',
   'empty.efforts': 'Эта модель не обеспечивает обоснования уровней усилий.',
+  'capacity.context': '{tokens} контекст',
+  'capacity.output': '{tokens} вывод',
+  'blocked.noModels': 'Нет доступных моделей.',
+  'blocked.choose': 'Выберите модель перед отправкой сообщения.',
+  'blocked.unavailable': 'Выбранная модель сейчас недоступна.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -231,9 +281,12 @@ export const pt = {
   'trigger.selectAria': 'Selecione o modelo',
   'trigger.aria': 'Selecione o modelo, atual {model}',
   'trigger.ariaEffort': 'Selecione modelo, atual {model}, esforço de raciocínio {effort}',
+  'trigger.ariaThinking': 'Selecione modelo, atual {model}, pensamento {effort}',
   'menu.aria': 'Modelo e esforço de raciocínio',
+  'menu.ariaThinking': 'Modelo e pensamento',
   'menu.model': 'Modelo',
   'menu.effort': 'Esforço',
+  'menu.thinking': 'Pensamento',
   'effort.providerDefault': 'Padrão',
   'status.loading': 'Atualizando lista de modelos…',
   'status.catalogRefreshing': 'Updating catalog…',
@@ -247,4 +300,9 @@ export const pt = {
   'search.empty': 'Não há modelos correspondentes.',
   'empty.models': 'Nenhum modelo disponível.',
   'empty.efforts': 'Este modelo não fornece níveis de esforço de raciocínio.',
+  'capacity.context': '{tokens} contexto',
+  'capacity.output': '{tokens} saída',
+  'blocked.noModels': 'Nenhum modelo disponível no momento.',
+  'blocked.choose': 'Selecione um modelo disponível antes de enviar.',
+  'blocked.unavailable': 'O modelo selecionado não está disponível.',
 } satisfies Record<keyof typeof en, string>

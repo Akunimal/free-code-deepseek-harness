@@ -3,10 +3,15 @@
 ; the process whose executable path is exactly this installer's $INSTDIR.
 
 !macro customCheckAppRunning
-  System::Call 'Kernel32::SetEnvironmentVariableW(w "FREECODE_NSIS_TARGET_EXE", w "$INSTDIR\${APP_EXECUTABLE_FILENAME}")'
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$$target = [Environment]::GetEnvironmentVariable(''FREECODE_NSIS_TARGET_EXE''); $$target = [IO.Path]::GetFullPath($$target); $$appName = ''${APP_EXECUTABLE_FILENAME}''; $$matches = Get-CimInstance Win32_Process | Where-Object { $$_.Name -ieq $$appName -and $$_.ExecutablePath -and [IO.Path]::GetFullPath($$_.ExecutablePath) -ieq $$target }; foreach ($$instance in $$matches) { & taskkill.exe /PID $$instance.ProcessId /T /F | Out-Null }"'
-  System::Call 'Kernel32::SetEnvironmentVariableW(w "FREECODE_NSIS_TARGET_EXE", w "")'
-  Sleep 1000
+  nsExec::ExecToStack 'cmd.exe /c tasklist /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /NH | findstr /I "${APP_EXECUTABLE_FILENAME}"'
+  Pop $0
+  Pop $1
+  ${If} $0 == 0
+    System::Call 'Kernel32::SetEnvironmentVariableW(w "FREECODE_NSIS_TARGET_EXE", w "$INSTDIR\${APP_EXECUTABLE_FILENAME}")'
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command "$$target = [Environment]::GetEnvironmentVariable(''FREECODE_NSIS_TARGET_EXE''); $$target = [IO.Path]::GetFullPath($$target); $$appName = ''${APP_EXECUTABLE_FILENAME}''; $$matches = Get-CimInstance Win32_Process | Where-Object { $$_.Name -ieq $$appName -and $$_.ExecutablePath -and [IO.Path]::GetFullPath($$_.ExecutablePath) -ieq $$target }; foreach ($$instance in $$matches) { & taskkill.exe /PID $$instance.ProcessId /T /F | Out-Null }"'
+    System::Call 'Kernel32::SetEnvironmentVariableW(w "FREECODE_NSIS_TARGET_EXE", w "")'
+    Sleep 500
+  ${EndIf}
 !macroend
 
 ; The beforePack hook replaces the old-version uninstaller calls with this

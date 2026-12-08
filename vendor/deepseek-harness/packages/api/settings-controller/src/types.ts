@@ -48,6 +48,7 @@ export interface ModelReasoningEffort {
 
 /** Selectable reasoning metadata for one exact model route. */
 export interface ModelReasoning {
+  readonly control?: 'effort' | 'toggle'
   readonly efforts: readonly ModelReasoningEffort[]
   readonly defaultEffort?: string
 }
@@ -57,6 +58,8 @@ export interface ModelCatalogModel {
   readonly id: string
   readonly name: string
   readonly description?: string
+  readonly contextWindow?: number
+  readonly maxOutputTokens?: number
   readonly reasoning?: ModelReasoning
   /** Provider-authored label shown beside the name; display data only. */
   readonly badge?: LlmModelBadge

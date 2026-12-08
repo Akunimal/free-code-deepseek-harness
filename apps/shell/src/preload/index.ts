@@ -4,6 +4,7 @@ import type {
   IpcPayloads,
   ModelCatalog,
   ModelCatalogRefreshState,
+  QuotaFallbackResult,
   EmbeddedMcpState,
   McpRuntimeStatus,
 } from '@freecode/shared-types';
@@ -13,6 +14,7 @@ const IpcChannels = {
   modelsRefresh: 'models:refresh',
   modelsRefreshState: 'models:refreshState',
   modelsGetRefreshState: 'models:getRefreshState',
+  modelsPickQuotaFallback: 'models:pickQuotaFallback',
   settingsOpenFolder: 'settings:openFolder',
   mcpGetState: 'mcp:getState',
   mcpSetEnabled: 'mcp:setEnabled',
@@ -43,6 +45,8 @@ const api: FreeCodeApi = {
       ipcRenderer.on(IpcChannels.modelsRefreshState, listener);
       return () => ipcRenderer.removeListener(IpcChannels.modelsRefreshState, listener);
     },
+    pickQuotaFallback: (currentModelId: string): Promise<QuotaFallbackResult> =>
+      ipcRenderer.invoke(IpcChannels.modelsPickQuotaFallback, currentModelId),
   },
   harness: {
     restart: (): Promise<void> => ipcRenderer.invoke(IpcChannels.harnessRestart),

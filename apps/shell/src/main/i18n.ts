@@ -38,6 +38,10 @@ const strings = {
   'tray.mcpStatus': { es: 'MCP: $1/$2 listos', en: 'MCP: $1/$2 ready' },
   'tray.updateDownloading': { es: 'Descargando actualización…', en: 'Downloading update…' },
   'tray.updateInstalling': { es: 'Instalando actualización…', en: 'Installing update…' },
+  'tray.gateway.green': { es: 'Gateway: operativo', en: 'Gateway: operational' },
+  'tray.gateway.yellow': { es: 'Gateway: degradado', en: 'Gateway: degraded' },
+  'tray.gateway.red': { es: 'Gateway: sin conexión', en: 'Gateway: offline' },
+  'tray.gateway.gray': { es: 'Gateway: iniciando…', en: 'Gateway: starting…' },
 
   // Update progress notifications
   'update.downloading.title': { es: 'FreeCode está descargando una actualización', en: 'FreeCode is downloading an update' },
@@ -246,6 +250,10 @@ const zhStrings = {
   'tray.mcpStatus': 'MCP：$1/$2 个就绪',
   'tray.updateDownloading': '正在下载更新…',
   'tray.updateInstalling': '正在安装更新…',
+  'tray.gateway.green': '网关：运行正常',
+  'tray.gateway.yellow': '网关：性能降级',
+  'tray.gateway.red': '网关：离线',
+  'tray.gateway.gray': '网关：启动中…',
   'update.downloading.title': 'FreeCode 正在下载更新',
   'update.downloading.body': '下载正在进行中。托盘菜单也会显示当前状态。',
   'notify.ready.title': 'Harness 已就绪',

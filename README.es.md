@@ -2,7 +2,22 @@
 
 ![Selector de modelos de FreeCode con Auto Phoenix y modelos gratuitos](docs/assets/app-model-selector.png)
 
-### Release actual: v1.0.4 (Windows x64)
+### Release actual: v1.0.5 (Windows x64)
+
+v1.0.5 está publicada para Windows x64 con instalador NSIS, ejecutable
+portable, blockmap del setup y `latest.yml`. Actualiza DSH upstream a
+`0.2.3-alpha.4` y `opencode2api` a `v1.5.2`, elimina Tesseract/OCR y scripts
+obsoletos, suma resiliencia en el gateway (manejo de HTTP 410 `model_retired`,
+detección de `tool_leak`, `finish_reason` defensivo, sanitizador wire + aserción
+egress, timeout dinámico al primer contenido y circuit breaker de loops),
+catálogo `/v1/models` en vivo con auto-fallback ante `QUOTA`/`404`/`410` al
+modelo sano de mayor contexto + toast en la UI, ruteo `flash-pool` para Agent
+Teamwork/subagentes con afinidad de 30 minutos por worker y failover
+transparente, badge de estado en el ícono de Tray y optimización de tamaño y
+arranque del instalador NSIS. Ver las
+[notas bilingües de la release v1.0.5](release-notes-v1.0.5.md).
+
+### Release histórica: v1.0.4 (Windows x64)
 
 v1.0.4 está publicada para Windows x64 con instalador NSIS, ejecutable portable,
 blockmap del setup y `latest.yml`. Agrega un proveedor de búsqueda web SearXNG
@@ -88,7 +103,36 @@ a modelos a través del gateway.
 
 ## Español
 
-## Estado actual: v1.0.4 (Windows x64)
+## Estado actual: v1.0.5 (Windows x64)
+
+Versión de la fuente: 1.0.5; runtime DSH fijado: `0.2.3-alpha.4`.
+
+**Estado de release:** publicada para Windows x64. El setup, el portable, el
+blockmap y `latest.yml` están en las
+[notas bilingües de v1.0.5](release-notes-v1.0.5.md).
+
+Qué cambia v1.0.5 respecto de v1.0.4:
+
+- **DSH upstream `0.2.3-alpha.4` y `opencode2api v1.5.2`.** Stack de 36 parches
+  rebasado sobre `0.2.3-alpha.4` (ABI 149) y binario `opencode2api` actualizado
+  a `v1.5.2`.
+- **Resiliencia en el gateway.** Manejo de HTTP 410 (`model_retired`),
+  detección de `tool_leak`, `finish_reason: 'tool_calls'` defensivo, sanitizador
+  wire + aserción egress, timeout dinámico al primer contenido y circuit breaker
+  de loops.
+- **Catálogo dinámico y auto-fallback con toast.** Descubrimiento en vivo desde
+  `/v1/models`; ante errores `QUOTA`, `ACCOUNT_QUOTA`, `404` o `410`, cambia
+  automáticamente al modelo de mayor ventana de contexto con HTTP 200, poda
+  modelos caídos en `cordis.patch.yml` y muestra un toast en el selector.
+- **Ruteo `flash-pool` para Agent teamwork.** Los workers de Agent teamwork y
+  subagentes (y el modelo virtual `flash-pool`) se reparten round-robin entre
+  los modelos sanos disponibles con afinidad de 30 min por worker y failover
+  transparente ante `429`/`404`/`410`/`502`/`503`.
+- **Badge de estado en Tray y limpieza.** Ícono de tray con círculo de estado
+  verde/amarillo/rojo/gris en la esquina superior derecha consultando `/readyz`,
+  eliminación completa de Tesseract/OCR y limpieza de instalador NSIS.
+
+## Estado histórico: v1.0.4 (Windows x64)
 
 Versión de la fuente: 1.0.4; runtime DSH fijado: `0.2.1-alpha.13`.
 

@@ -398,6 +398,31 @@
         "scripts/phoenix-router-contracts.py"
       ],
       "vendorOnly": true
+    },
+    {
+      "file": "185-freecode-023-alpha4-compat.patch",
+      "order": 185,
+      "owner": "freecode",
+      "description": "Rebase compatibility fixes for upstream dsh-0.2.3-alpha.4 locales, types, and tests",
+      "seam": "packages/api/session-controller + packages/api/settings-controller + packages/client + packages/mcp/mcp-client + packages/llm/llm",
+      "contractTests": [
+        "packages/client/ui-model-selection/tests/model-select.client.spec.tsx",
+        "packages/contract-tests/tests/patch-stack-replay.contract.test.ts"
+      ],
+      "vendorOnly": true
+    },
+    {
+      "file": "186-freecode-quota-fallback-toast.patch",
+      "order": 186,
+      "stackAware": true,
+      "owner": "freecode",
+      "description": "Auto-switch to largest-context available model with quota and announce via ModelSelect toast on live QUOTA error",
+      "seam": "packages/client/ui-model-selection/src/client/directory.ts + ModelSelect.tsx + service.ts",
+      "contractTests": [
+        "apps/shell/tests/quota-fallback.test.ts",
+        "packages/client/ui-model-selection/tests/model-select.client.spec.tsx"
+      ],
+      "vendorOnly": true
     }
   ]
 }

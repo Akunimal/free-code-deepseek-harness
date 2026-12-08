@@ -19,6 +19,12 @@ files:
   - '!../../vendor/**'
   - '!tests/**'
   - '!../../packages/*/tests/**'
+  - '!../../node_modules/**/*.d.ts'
+  - '!../../node_modules/**/*.d.ts.map'
+  - '!../../node_modules/**/*.js.map'
+  - '!../../node_modules/**/__tests__/**'
+  - '!../../node_modules/**/test/**'
+  - '!../../node_modules/**/tests/**'
 extraResources:
   - from: resources/freecode
     to: freecode
@@ -31,6 +37,7 @@ extraResources:
       - '!.uv-cache'
       - '!.uv-tools/**'
       - '!.uv-tools'
+      - '!oc-gateway/scripts/test-*.js'
 icon: build/icon.png
 win:
   icon: build/icon.ico

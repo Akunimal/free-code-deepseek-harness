@@ -7,7 +7,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { findFsExtDirectory } from './runtime-native-modules.mjs';
@@ -120,6 +120,20 @@ if (!Number.isInteger(electronAbi) || electronAbi <= 0) {
   throw new Error(`rebuild-runtime-native: node-abi could not resolve Electron ${electronVersion}`);
 }
 console.log(`rebuild-runtime-native: node-abi ${nodeAbiCandidate.version} resolves Electron ABI ${electronAbi}`);
+const topNodeModules = join(runtimeDir, 'node_modules');
+if (existsSync(topNodeModules)) {
+  for (const entry of readdirSync(topNodeModules)) {
+    const entryPath = join(topNodeModules, entry);
+    try {
+      const st = lstatSync(entryPath);
+      if (st.isSymbolicLink() && !existsSync(entryPath)) {
+        rmSync(entryPath, { recursive: true, force: true });
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
 const result = spawnSync(process.execPath, [rebuildCli,
   '--version', electronVersion,
   '--module-dir', runtimeDir,

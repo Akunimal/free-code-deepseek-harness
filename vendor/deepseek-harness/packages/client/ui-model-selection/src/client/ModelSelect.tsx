@@ -162,6 +162,11 @@ export function ModelSelect(
     }
   }, [])
 
+  useEffect(() => {
+    if (state.notice == null) return
+    setToast({ seq: ++toastSeq.current, text: state.notice.text })
+  }, [state.notice?.seq, state.notice?.text])
+
   const accountProviderName = t('provider.account')
   const groups = useMemo(() => orderModelProviders(state.groups).map(group => ({
     ...group,

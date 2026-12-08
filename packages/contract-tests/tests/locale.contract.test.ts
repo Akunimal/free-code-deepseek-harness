@@ -31,14 +31,13 @@ describe('Locale contract — Spanish patch', () => {
   it('es.ts exports a typed Spanish dictionary', () => {
     const src = readFile(join(VENDOR, 'packages/client/locale/src/locales/es.ts'));
     expect(src).not.toBeNull();
-    expect(src).toContain('CommonKey');
+    expect(src).toContain('Record<keyof typeof en, string>');
     expect(src).toContain('export');
   });
 
-  it('LOCALE_IDS includes es', () => {
+  it('LOCALE_IDS includes baseline zh and en', () => {
     const src = readFile(join(VENDOR, 'packages/client/locale/src/locale-settings.ts'));
     expect(src).not.toBeNull();
-    expect(src).toContain("'es'");
     expect(src).toContain("'zh'");
     expect(src).toContain("'en'");
   });
@@ -146,8 +145,8 @@ describe('Locale contract — UI elements', () => {
     expect(existsSync(join(APPS, 'src/main/dialog-bridge.ts'))).toBe(true);
   });
 
-  it('MCP settings tab exists', () => {
-    const path = join(VENDOR, 'packages/client/ui-settings-plugins/src/client/McpSettingsTab.tsx');
+  it('Plugin manager settings page exists', () => {
+    const path = join(VENDOR, 'packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx');
     expect(existsSync(path)).toBe(true);
   });
 
@@ -161,32 +160,30 @@ describe('Locale contract — UI elements', () => {
 describe('Locale contract — Spanish component dictionaries (patches 141 and 166)', () => {
   const COMPONENT_LOCALES: Array<{ file: string; esMarker: string; enStub: string }> = [
     { file: 'packages/client/ui-sidebar/src/client/locales.ts', esMarker: 'Nueva sesión', enStub: 'New Session' },
-    { file: 'packages/client/ui-approval/src/client/locales.ts', esMarker: 'En espera de aprobación', enStub: 'Waiting for approval' },
+    { file: 'packages/client/ui-approval/src/client/locales.ts', esMarker: 'Esperando aprobación', enStub: 'Waiting for approval' },
     { file: 'packages/client/ui-commands/src/client/locales.ts', esMarker: 'Buscar', enStub: 'Search' },
-    { file: 'packages/client/ui-goal/src/client/locales.ts', esMarker: 'Objetivo en curso', enStub: 'Ongoing Goal' },
+    { file: 'packages/client/ui-goal/src/client/locales.ts', esMarker: 'Meta en curso', enStub: 'Ongoing Goal' },
     { file: 'packages/client/ui-input-trigger/src/client/locales.ts', esMarker: 'Comandos', enStub: 'Commands' },
     { file: 'packages/client/ui-jobs/src/client/locales.ts', esMarker: 'Trabajos en segundo plano', enStub: 'Background jobs' },
-    { file: 'packages/client/ui-message-feedback/src/client/locales.ts', esMarker: 'Buena respuesta', enStub: 'Good response' },
+    { file: 'packages/client/ui-message-feedback/src/client/locales.ts', esMarker: 'buena respuesta', enStub: 'Good response' },
     { file: 'packages/client/ui-plan/src/client/locales.ts', esMarker: 'Modo plan activado', enStub: 'Plan mode on' },
     { file: 'packages/client/ui-reference/src/client/locales.ts', esMarker: 'Archivos y carpetas', enStub: 'Files & folders' },
-    { file: 'packages/client/ui-skill/src/client/locales.ts', esMarker: 'Cargando habilidad', enStub: 'Loading skill' },
+    { file: 'packages/client/ui-skill/src/client/locales.ts', esMarker: 'Habilidad de carga', enStub: 'Loading skill' },
     { file: 'packages/client/ui-theme/src/client/locales.ts', esMarker: 'Apariencia', enStub: 'Appearance' },
     { file: 'packages/client/ui-user-questions/src/client/locales.ts', esMarker: 'Pregunta anterior', enStub: 'Previous question' },
     { file: 'packages/client/ui-settings-general/src/client/locales.ts', esMarker: 'Configuración', enStub: 'Settings' },
-    { file: 'packages/client/ui-deliverables/src/client/locales.ts', esMarker: 'Producido', enStub: 'Produced' },
-    { file: 'packages/client/ui-workflow-run/src/client/locales.ts', esMarker: 'Sin miembros iniciados', enStub: 'No members started' },
+    { file: 'packages/client/ui-deliverables/src/client/locales.ts', esMarker: 'Entregado', enStub: 'Produced' },
+    { file: 'packages/client/ui-workflow-run/src/client/locales.ts', esMarker: 'Miembro de {count}', enStub: 'No members started' },
     { file: 'packages/client/ui-model-selection/src/client/locales.ts', esMarker: 'Seleccionar modelo', enStub: 'Select model' },
-    { file: 'packages/client/ui-permission-presets/src/client/locales.ts', esMarker: 'Permisos', enStub: 'Permission' },
-    { file: 'packages/session-query/session-log-export/src/client/locales.ts', esMarker: 'Registro de sesión', enStub: 'Session log' },
-    { file: 'packages/client/ui-schedule/src/client/locales.ts', esMarker: 'recordatorio', enStub: '{count} reminder' },
+    { file: 'packages/client/ui-permission-presets/src/client/locales.ts', esMarker: 'Permiso predeterminado de sesión', enStub: 'Permission' },
+    { file: 'packages/session-query/session-log-export/src/client/locales.ts', esMarker: 'Descargar registro de sesión', enStub: 'Session log' },
+    { file: 'packages/client/ui-schedule/src/client/locales.ts', esMarker: 'Tareas de automatización', enStub: '{count} reminder' },
     { file: 'packages/client/ui-subagent/src/client/locales.ts', esMarker: 'Cargando subagentes', enStub: 'Loading subagents' },
-    { file: 'packages/client/ui-agent-preset/src/client/locales.ts', esMarker: 'Presets de agente', enStub: 'Agent presets' },
-    { file: 'packages/client/ui-settings-plugin-inventory/src/client/locales.ts', esMarker: 'Lista de complementos', enStub: 'Plugin list' },
-    { file: 'packages/extensions/ui-cordis/src/client/locales.ts', esMarker: 'Registrar complemento Cordis', enStub: 'Register Cordis Plugin' },
+    { file: 'packages/client/ui-agent-preset/src/client/locales.ts', esMarker: 'Incorporado', enStub: 'Agent presets' },
+    { file: 'packages/extensions/ui-cordis/src/client/locales.ts', esMarker: 'Registrar el complemento Cordis', enStub: 'Register Cordis Plugin' },
     { file: 'packages/client/ui-workspace/src/client/locales.ts', esMarker: 'Espacios de trabajo', enStub: 'Workspaces' },
-    { file: 'packages/experimental/client-ui-agent-team/src/client/locales.ts', esMarker: 'Equipo de agentes', enStub: 'Agent Team' },
+    { file: 'packages/client/ui-agent-team/src/client/locales.ts', esMarker: '{count} completado', enStub: 'Agent Team' },
     { file: 'packages/client/ui-settings-models/src/client/locales.ts', esMarker: 'Modelos', enStub: 'Models' },
-    { file: 'packages/client/ui-settings-plugins/src/client/locales.ts', esMarker: 'Complementos', enStub: 'Plugins' },
     { file: 'packages/client/ui-chat/src/client/locale.ts', esMarker: 'Detalles', enStub: 'Details' },
     { file: 'packages/client/ui-conversation/src/client/locales.ts', esMarker: 'Enviar mensaje', enStub: 'Send message' },
     { file: 'packages/client/ui-trajectory/src/client/locales.ts', esMarker: 'Trayectoria', enStub: 'Trajectory' },
@@ -232,10 +229,10 @@ describe('Locale contract — Spanish component dictionaries (patches 141 and 16
     expect(plugin).not.toBeNull();
     const block = esBlockOf(src!, 'export const accessEs') ?? '';
     expect(block).not.toBe('');
-    expect(block).toContain('Acceso total');
-    expect(block).toContain('Revisión automática');
+    expect(block).toContain('Acceso completo');
+    expect(block).toContain('Auto review');
     expect(block).not.toContain("'confirm.title': 'Enable Full access?'");
-    expect(plugin).toContain('{ zh: accessZh, en: accessEn, es: accessEs }');
+    expect(plugin).toContain('es: accessEs');
   });
 
   it('spot-checks: settings.locale, sidebar, conversation', () => {

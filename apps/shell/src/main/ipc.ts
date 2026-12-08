@@ -9,6 +9,7 @@ import {
 } from '@freecode/shared-types';
 import { ShellRuntime } from './runtime.js';
 import { refreshModels } from './model-refresher.js';
+import { pickQuotaFallbackModel } from './quota-fallback.js';
 import { z } from 'zod';
 import { ensureEmbeddedMcpConfig, setEmbeddedMcpEnabled } from './mcp-home.js';
 import type { ModelCatalogRefreshStateStore } from './model-refresh-state.js';
@@ -17,6 +18,7 @@ const PoolResizePayloadSchema = z.object({ size: z.number().int().min(1).max(16)
 const LocaleSetPayloadSchema = z.object({ locale: z.enum(['zh', 'en', 'es']) });
 const PoolRestartWorkerPayloadSchema = z.object({ id: z.string().min(1).max(128) });
 const McpSetEnabledPayloadSchema = z.object({ id: z.string().min(1).max(64), enabled: z.boolean() });
+const QuotaFallbackPayloadSchema = z.string().min(1).max(200);
 
 /**
  * IPC contract — zod-validated channel handlers exposed to the renderer
@@ -93,6 +95,15 @@ export function registerIpc(deps: IpcDeps): () => void {
   // renderer subscribed; the push keeps it current without polling.
   handle(IpcChannels.modelsGetRefreshState, () =>
     ModelCatalogRefreshStateSchema.parse(deps.catalogRefreshState.get()));
+  handle(IpcChannels.modelsPickQuotaFallback, async (_e, currentModelId: unknown) => {
+    const parsed = QuotaFallbackPayloadSchema.parse(currentModelId);
+    return pickQuotaFallbackModel({
+      baseUrl: lbBaseUrl,
+      currentModelId: parsed,
+      homeDir,
+      authHeader: 'Bearer public',
+    });
+  });
   const offCatalogRefreshState = deps.catalogRefreshState.subscribe((state) => {
     const payload: IpcPayloads[typeof IpcChannels.modelsRefreshState] =
       ModelCatalogRefreshStateSchema.parse(state);
@@ -145,6 +156,7 @@ export function registerIpc(deps: IpcDeps): () => void {
   return () => {
     ipcMain.removeHandler(IpcChannels.modelsRefresh);
     ipcMain.removeHandler(IpcChannels.modelsGetRefreshState);
+    ipcMain.removeHandler(IpcChannels.modelsPickQuotaFallback);
     ipcMain.removeHandler(IpcChannels.harnessRestart);
     ipcMain.removeHandler(IpcChannels.settingsOpenFolder);
     ipcMain.removeHandler(IpcChannels.mcpGetState);

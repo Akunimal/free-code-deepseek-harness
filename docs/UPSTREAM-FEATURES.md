@@ -428,3 +428,134 @@ The desktop product adds zero-config OpenCode Free provider seeding, a preconfig
 ## Configuration-dependent capabilities
 
 The UI can expose a capability without making it usable until its provider, credential, workspace, permission, or OS integration is configured. Web search providers, LSP servers, native directory picking, model APIs, filesystem/code tools, schedules, messaging-like extensions, and external plugin cards therefore report their own readiness/errors rather than being silently claimed as available. The bundled locale dictionaries include English, Spanish, and Chinese, and the desktop selector keeps the menus aligned with the selected locale.
+
+## Upstream 0.2.3-alpha.4 Package Additions
+
+- **@deepseek-ai/dsh-deepseek-auth** (packages/account/deepseek-auth): DeepSeek request authentication (ctx.deepseekAuth): choose between the API key and the account sign-in for one DeepSeek API request and release its headers
+- **@deepseek-ai/dsh-api-remote-access** (packages/api/remote-access): Method-level Remote access control for non-owner Peers and the per-Peer access snapshot
+- **@deepseek-ai/dsh-plugin-market** (packages/boot/plugin-market): Configured plugin market indexes for the Web Discover page and the plugin_market agent tool
+- **@deepseek-ai/dsh-remote-config** (packages/boot/remote-config): Periodic remote configuration retrieval with persistent validated snapshots
+- **@deepseek-ai/dsh-client-config** (packages/client/config): Types of browser-synced plugin configuration
+- **@deepseek-ai/dsh-client-remote-connection** (packages/client/remote-connection): QR login, private login links, and owner-approved browser pairing
+- **@deepseek-ai/dsh-client-script-realm** (packages/client/script-realm): Direct-reference script environments and Cordis-owned provider registration
+- **@deepseek-ai/dsh-client-script-realm-iframe** (packages/client/script-realm-iframe): Optional iframe ScriptRealm provider
+- **@deepseek-ai/dsh-client-ui-account-notifications** (packages/client/ui-account-notifications): Display account notifications and refresh localized content
+- **@deepseek-ai/dsh-client-ui-action-cards** (packages/client/ui-action-cards): Action cards below completed answers: the shared card frame, kind bodies and the layer that hides the answer blocks offering them
+- **@deepseek-ai/dsh-client-ui-agent-team** (packages/client/ui-agent-team): Web shared task board for a subagent tree
+- **@deepseek-ai/dsh-client-ui-connector-account** (packages/client/ui-connector-account): Connector account surfaces: the Host registry CLI app plugins and MCP connectors register their accounts with, and the Plugins page section, title tag, activation prompt, and notices it serves over one Remote
+- **@deepseek-ai/dsh-client-ui-context-menu** (packages/client/ui-context-menu): Typed, plugin-extensible context menus with captured targets and shared Web presentation
+- **@deepseek-ai/dsh-client-ui-creation-recommendations** (packages/client/ui-creation-recommendations): Body of the personalized page card: location choice, creation progress, Undo and Restore
+- **@deepseek-ai/dsh-client-ui-entry-customization** (packages/client/ui-entry-customization): Customize plugin entries in the left sidebar, conversation views, and right sidebar, and quickly create new plugins.
+- **@deepseek-ai/dsh-client-ui-file-actions** (packages/client/ui-file-actions): Original-file saving and image clipboard actions for Web and Desktop
+- **@deepseek-ai/dsh-client-ui-file-drag** (packages/client/ui-file-drag): Application-owned file drag transfers and localized failure feedback
+- **@deepseek-ai/dsh-client-ui-plugin-market** (packages/client/ui-plugin-market): Discover tab of the dsh web Plugins page: browse configured plugin market indexes and install their bundles
+- **@deepseek-ai/dsh-client-ui-plugin-recommendations** (packages/client/ui-plugin-recommendations): Official plugin card body with catalog text and enabling
+- **@deepseek-ai/dsh-client-ui-react** (packages/client/ui-react): React, React DOM, and TanStack Virtual, provided to the browser module table by one replaceable row
+- **@deepseek-ai/dsh-client-ui-responsive** (packages/client/ui-responsive): Window media-query answers and mobile-device detection for every Web Client Slot component
+- **@deepseek-ai/dsh-client-ui-secret-mask** (packages/client/ui-secret-mask): Web display masking for recognized credentials in sent user text
+- **@deepseek-ai/dsh-client-ui-session-panel** (packages/client/ui-session-panel): Floating Session panel opened from the Session header, composed of sections that plugins register
+- **@deepseek-ai/dsh-client-ui-session-status** (packages/client/ui-session-status): Client Session status table over Host reading records: running state, the effective pending interaction, and read or unread reminders shared by clients of one Host
+- **@deepseek-ai/dsh-cli-account** (packages/connector/cli-account): Host Service of CLI app plugins: each plugin registers its third-party CLI and account, and the Service gives the model the CLI's absolute path, runs one account operation at a time, and shows the account on the Plugins page
+- **@deepseek-ai/dsh-dingtalk** (packages/connector/dingtalk): DingTalk plugin: the official dws CLI with its skills, and sign-in from the Plugins page
+- **@deepseek-ai/dsh-feishu** (packages/connector/feishu): Feishu plugin: the official lark-cli with its embedded skills, and account connection from the Plugins page
+- **@deepseek-ai/dsh-linear** (packages/connector/linear): Linear plugin: Linear's hosted MCP server, authorized through the shared MCP manager
+- **@deepseek-ai/dsh-notion** (packages/connector/notion): Notion plugin: Notion's hosted MCP server, authorized through the shared MCP manager
+- **@deepseek-ai/dsh-tencent-docs** (packages/connector/tencent-docs): Tencent Docs plugin: Tencent Docs' hosted MCP server, authorized through the shared MCP manager
+- **@deepseek-ai/dsh-tencent-meeting** (packages/connector/tencent-meeting): Tencent Meeting plugin: the official tmeet with its skill, and account connection from the Plugins page
+- **@deepseek-ai/dsh-upstream-skills** (packages/connector/upstream-skills): Host Service of CLI app plugins: each plugin registers its entry skill and a pinned directory of the vendor's GitHub repository, and the Service downloads that directory into the DSH cache and lists the entry skill over it
+- **@deepseek-ai/dsh-wecom** (packages/connector/wecom): WeCom plugin: the official wecom-cli with its skills, and authorization from the Plugins page
+- **@deepseek-ai/dsh-harness-dev-context** (packages/context/harness-dev-context): Model context naming the DeepSeek Harness checkout and Web GUI URL without letting either change the system prompt
+- **@deepseek-ai/dsh-session-data** (packages/core/session-data): Session data layer for the DeepSeek Harness: the data views behind ctx.sessions and the abstract ctx.sessionData service that creates and opens them
+- **@deepseek-ai/dsh-session-store** (packages/core/session-store): Event-sourced session store for the DeepSeek Harness: the plugin that provides ctx.sessions
+- **@deepseek-ai/dsh-tool-registry-native** (packages/core/tool-registry-native): Native tool registry plugin
+- **@deepseek-ai/dsh-tool-registry-ptc** (packages/core/tool-registry-ptc): PTC program execution, tool bindings, and generated SDK prompts
+- **@deepseek-ai/dsh-deliverable-file-references** (packages/deliverables/deliverable-file-references): Shared model guidance for file links and deliverables across DeepSeek Harness hosts
+- **@deepseek-ai/dsh-office-kit** (packages/document/office-kit): Shared Office rendering, conversion, and recalculation with bounded queues and caching
+- **@deepseek-ai/dsh-tool-document** (packages/document/tool-document): Model-facing Office tools for rendering, converting, and recalculating documents
+- **@deepseek-ai/dsh-experimental-badge-skill-bundle** (packages/experimental/badge-skill-bundle): Let agents add a “powered by dsh” badge to documents, pull requests, and other outputs.
+- **@deepseek-ai/dsh-client-ui-connectors** (packages/experimental/client-ui-connectors): Plugins page tab that lists, installs, and opens the official connectors and manages custom MCP servers
+- **@deepseek-ai/dsh-experimental-client-ui-cot-translation** (packages/experimental/client-ui-cot-translation): Optional machine translation of expanded reasoning, preserving original Session text
+- **@deepseek-ai/dsh-client-ui-environment** (packages/experimental/client-ui-environment): New Session option that chooses the execution environment and directory the Session's tool calls run in
+- **@deepseek-ai/dsh-experimental-client-ui-forge** (packages/experimental/client-ui-forge): Session panel entries for a Session's change requests, with a worktree option for new Sessions and its Host Remote
+- **@deepseek-ai/dsh-client-ui-im-connector** (packages/experimental/client-ui-im-connector): IM bots page in the sidebar: add Feishu/Lark or QQ bots by QR code or credentials in a dialog, edit access and dispatch, check readiness
+- **@deepseek-ai/dsh-client-ui-office-frame-forwarding** (packages/experimental/client-ui-office-frame-forwarding): Experimental Desktop Office native read-only preview
+- **@deepseek-ai/dsh-client-ui-read-aloud** (packages/experimental/client-ui-read-aloud): Read assistant replies aloud from the message action row
+- **@deepseek-ai/dsh-client-ui-sidechat** (packages/experimental/client-ui-sidechat): Branch the conversation at its current point into a side conversation that opens in the right Sidebar
+- **@deepseek-ai/dsh-experimental-client-ui-stats** (packages/experimental/client-ui-stats): Per-turn and per-step context, timing, cache, and tool-cost table contributed as an experimental conversation View
+- **@deepseek-ai/dsh-experimental-cot-translation-bundle** (packages/experimental/cot-translation-bundle): Experimental machine translation of expanded reasoning
+- **@deepseek-ai/dsh-cua** (packages/experimental/cua): Shared Computer Use application objects, authorization, and logged tool execution
+- **@deepseek-ai/dsh-cua-bundle** (packages/experimental/cua-bundle): Optional Computer Use for macOS and Windows
+- **@deepseek-ai/dsh-cua-macos** (packages/experimental/cua-macos): macOS native provider for shared Computer Use application and window objects
+- **@deepseek-ai/dsh-cua-mcp** (packages/experimental/cua-mcp): Computer Use as an MCP stdio server: a dsh profile bundle that exposes cua_run_code to external agent harnesses
+- **@deepseek-ai/dsh-cua-windows** (packages/experimental/cua-windows): Windows C# computer use through shared application and window objects
+- **@deepseek-ai/dsh-deepseek-chat-import** (packages/experimental/deepseek-chat-import): Import DeepSeek chat exports as stored Sessions in a chosen Workspace
+- **@deepseek-ai/dsh-environment** (packages/experimental/environment): Runs tool-owned functions in provider-managed execution processes, with calls back to host handlers
+- **@deepseek-ai/dsh-environment-local** (packages/experimental/environment-local): Local execution environment provider using a managed Node process
+- **@deepseek-ai/dsh-environment-ssh** (packages/experimental/environment-ssh): OpenSSH transport for the execution environment, with strict host-key checking
+- **@deepseek-ai/dsh-environment-ssh-config** (packages/experimental/environment-ssh-config): Execution environments contributed from OpenSSH configuration aliases
+- **@deepseek-ai/dsh-experimental-forge** (packages/experimental/forge): Provider-neutral change request registry with shared status polling
+- **@deepseek-ai/dsh-experimental-forge-bundle** (packages/experimental/forge-bundle): Experimental change request panel and worktree option for Sessions in Git repositories
+- **@deepseek-ai/dsh-experimental-forge-github** (packages/experimental/forge-github): GitHub provider for the experimental forge registry, read through the GitHub CLI on the host
+- **@deepseek-ai/dsh-forge-gitlab** (packages/experimental/forge-gitlab): GitLab provider for the experimental forge registry, read and written through the GitLab CLI on the host
+- **@deepseek-ai/dsh-experimental-forge-session** (packages/experimental/forge-session): Binds change requests to the Session that created, pushed, or tracked them
+- **@deepseek-ai/dsh-frame-forwarding** (packages/experimental/frame-forwarding): Experimental native frame forwarding: transferable channels whose producer processes present frames through Desktop shared textures
+- **@deepseek-ai/dsh-im** (packages/experimental/im): Platform-neutral IM host: intake, message store, im/message waterfall, hosted sessions, send funnel and output renderers
+- **@deepseek-ai/dsh-im-bundle** (packages/experimental/im-bundle): Experimental IM automation: Feishu/Lark and QQ bots created from the plugin page, each with its own agent session
+- **@deepseek-ai/dsh-im-connector** (packages/experimental/im-connector): IM bots created at run time: platform registration, bot records and secrets, adapter lifecycle and admission rules
+- **@deepseek-ai/dsh-im-connector-lark** (packages/experimental/im-connector-lark): Feishu / Lark bots for the IM connector: the lark platform, QR-code app registration and readiness checks
+- **@deepseek-ai/dsh-im-connector-qq** (packages/experimental/im-connector-qq): QQ official bots for the IM connector: the qq platform, QR-code bot binding and credential checks
+- **@deepseek-ai/dsh-im-session-commands** (packages/experimental/im-session-commands): Slash-command handling at the head of the dsh-im message waterfall
+- **@deepseek-ai/dsh-im-telegram-store** (packages/experimental/im-telegram-store): Durable session storage of the Telegram IM adapter: authorization keys as credential records, update cursors and caches in a storage domain
+- **@deepseek-ai/dsh-experimental-liveshare** (packages/experimental/liveshare): Opt-in LiveShare host bundle: share a Session through a separate Relay at the view or bounded-write tier, with forking and attachment uploads as independent switches
+- **@deepseek-ai/dsh-experimental-liveshare-protocol** (packages/experimental/liveshare-protocol): Liveshare wire frames and the identity contract shared by the owner bundle and the Relay
+- **@deepseek-ai/dsh-llm-mock** (packages/experimental/llm-mock): Keyless mock model route that answers every call with fixed text
+- **@deepseek-ai/dsh-office-frame-forwarding-bundle** (packages/experimental/office-frame-forwarding-bundle): Experimental native read-only Office preview; disabled by default, renders only in Desktop
+- **@deepseek-ai/dsh-experimental-plugin-market-bundle** (packages/experimental/plugin-market-bundle): Experimental custom plugin indexes: a Discover tab that browses and installs bundles from plugin indexes
+- **@deepseek-ai/dsh-experimental-ralph-bundle** (packages/experimental/ralph-bundle): Run explicitly requested repeated work with fresh agents.
+- **@deepseek-ai/dsh-read-aloud** (packages/experimental/read-aloud): Experimental paced read-aloud of assistant replies for browser clients
+- **@deepseek-ai/dsh-read-aloud-bundle** (packages/experimental/read-aloud-bundle): Experimental read-aloud of assistant replies with DeepSeek cloud speech synthesis
+- **@deepseek-ai/dsh-sandbox-policy-git** (packages/experimental/sandbox-policy-git): Grants a Session that works in a linked Git worktree write access to its repository's Git directory
+- **@deepseek-ai/dsh-session-auto-resume** (packages/experimental/session-auto-resume): Resume the Sessions a Host restart interrupted, asking first when the previous Host process stopped soon after starting
+- **@deepseek-ai/dsh-experimental-session-search** (packages/experimental/session-search): Give agents tools to search and read earlier sessions from the current workspace.
+- **@deepseek-ai/dsh-experimental-session-titles-bundle** (packages/experimental/session-titles-bundle): Refresh session titles as new human prompts arrive.
+- **@deepseek-ai/dsh-speech-to-text-deepseek** (packages/experimental/speech-to-text-deepseek): DeepSeek speech recognition through the /v1/tools/asr API, authenticated by the DeepSeek account or API key
+- **@deepseek-ai/dsh-experimental-subagent-oar** (packages/experimental/subagent-oar): Experimental one-shot subagents through OAR runtimes
+- **@deepseek-ai/dsh-experimental-terminal-bundle** (packages/experimental/terminal-bundle): Let the agent run long-lived commands in terminals you can watch in the sidebar.
+- **@deepseek-ai/dsh-terminal-panel** (packages/experimental/terminal-panel): Persistent Agent terminals shown in the Web sidebar, plus read-only access to the user's terminals
+- **@deepseek-ai/dsh-text-to-speech** (packages/experimental/text-to-speech): Experimental speech synthesis with independently registered providers
+- **@deepseek-ai/dsh-text-to-speech-deepseek** (packages/experimental/text-to-speech-deepseek): DeepSeek speech synthesis through the /v1/tools/tts API, authenticated by the DeepSeek account or API key
+- **@deepseek-ai/dsh-timeline** (packages/experimental/timeline): Replace Todo in long-running sessions with task trees, a live progress bar, and timed reports
+- **@deepseek-ai/dsh-tool-environment** (packages/experimental/tool-environment): Lets the model switch the host that tool calls run on among registered execution environments
+- **@deepseek-ai/dsh-experimental-tool-subagent-oar** (packages/experimental/tool-subagent-oar): Delegate standalone tasks to configured external subagent providers
+- **@deepseek-ai/dsh-experimental-tool-worktree** (packages/experimental/tool-worktree): Model tool that creates and enters a new Git worktree
+- **@deepseek-ai/dsh-experimental-translator** (packages/experimental/translator): Machine translation with reusable Session results
+- **@deepseek-ai/dsh-experimental-worktree** (packages/experimental/worktree): Creates a named Git worktree and changes the calling Session working directory
+- **@deepseek-ai/dsh-creation-recommendations** (packages/extensions/creation-recommendations): Create persistent removable interface plugins from explicit conversation needs
+- **@deepseek-ai/dsh-plugin-recommendations** (packages/extensions/plugin-recommendations): Official plugin suggestions with explicit user activation and persistent conversation decisions
+- **@deepseek-ai/dsh-fs-env** (packages/fs/fs-env): Filesystem operations of a registered execution environment for DeepSeek Harness — the ctx.fs rules applied where the file lives
+- **@deepseek-ai/dsh-fs-patch** (packages/fs/fs-patch): Pure Codex-style patch parser and LF text updater with structured match failures
+- **@deepseek-ai/dsh-host-authentication-desktop** (packages/host/authentication-desktop): Desktop private-channel authentication provider
+- **@deepseek-ai/dsh-host-authentication-token** (packages/host/authentication-token): Default token authentication provider and HTTP cookie exchange
+- **@deepseek-ai/dsh-action-cards** (packages/interaction/action-cards): Optional action cards below answers: card state, user actions and status notices
+- **@deepseek-ai/dsh-mcp-account** (packages/mcp/mcp-account): MCP connector accounts on the Plugins page: each connector's OAuth server in the connector account registry, authorized through the MCP manager
+- **@deepseek-ai/dsh-mcp-manager** (packages/mcp/mcp-manager): MCP server manager: a settings-driven fleet of mcp-client instances with runtime status, restart, and probe
+- **@deepseek-ai/dsh-message-quotes** (packages/session/message-quotes): Selected-text quotation and Markdown blockquote presentation
+- **@deepseek-ai/dsh-session-data-persisted** (packages/session/session-data-persisted): Persisted SessionData service (ctx.sessionData): in-memory Session logs stored through the mounted session persistence backend
+- **@deepseek-ai/dsh-tool-session-control** (packages/session/tool-session-control): Send model-authored messages to ordinary Web Sessions with acceptance receipts
+- **@deepseek-ai/dsh-working-directory** (packages/session/working-directory): Session working directories with durable changes and model context
+- **@deepseek-ai/dsh-tool-session-list** (packages/session-query/tool-session-list): Read-only paginated Workspace and Session metadata tools
+- **@deepseek-ai/dsh-shared-texture** (packages/shared-texture/shared-texture): Host and Client shared-texture Cordis services (ctx.sharedTexture) and renderer bridge types
+- **@deepseek-ai/dsh-ssh-helper-runtime** (packages/ssh/ssh-helper-runtime): Private executable carrier for the POSIX SSH helper and managed workers
+- **@deepseek-ai/dsh-agent-team** (packages/team/agent-team): Shared task DAG and change waits for subagent trees
+- **@deepseek-ai/dsh-tool-agent-team** (packages/team/tool-agent-team): Scoped model-facing Agent Teams tools over ctx.agentTeams
+- **@deepseek-ai/dsh-tool-testkit** (packages/test-support/tool-testkit): Tool definition and execution fixtures for tests and benchmarks
+- **@deepseek-ai/dsh-util-bwrap** (packages/util/bwrap): Bubblewrap argument builders and diagnostic constants for confining a command under a file-effect sandbox policy
+- **@deepseek-ai/dsh-error** (packages/util/error): Dependency-free HarnessError base class with a stable machine-routable code for the DeepSeek Harness
+- **@deepseek-ai/dsh-util-file-drag** (packages/util/file-drag): Shared file drag names and native transfer requests
+- **@deepseek-ai/dsh-util-file-operations** (packages/util/file-operations): The FileSystem file-operation rules as one self-contained function over a machine's node:fs, plus the FileSystem methods built on it
+- **@deepseek-ai/dsh-official-bundles** (packages/util/official-bundles): Installation-owned lists of official dsh bundles (shipped profile templates, optional, on-demand, connector, and retired bundles) and the plugin manager's protected and presented packages
+- **@deepseek-ai/dsh-plugin-detail** (packages/util/plugin-detail): Plugin detail documents: meta.detail or README selection, image paths, and local and npm CDN file sources
+- **@deepseek-ai/dsh-plugin-market-index** (packages/util/plugin-market-index): Plugin market index format 1: JSON validation, relative icon resolution, and pinned install arguments
+- **@deepseek-ai/dsh-util-ripgrep** (packages/util/ripgrep): Packaged ripgrep resolution and subprocess streaming helpers
+- **@deepseek-ai/dsh-util-text-search** (packages/util/text-search): Multilingual fuzzy filtering for in-memory search lists
+- **@deepseek-ai/dsh-web-deepseek-api** (packages/web/web-deepseek-api): DeepSeek Search and Fetch API providers for the DeepSeek Harness web capability seam (ctx.web)

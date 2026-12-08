@@ -445,13 +445,13 @@ describe('tool execution', () => {
       projectActivationState: createProjectActivationState(),
     }, new Map())
 
-    const callA = ctx.tools.execute({
-      signal: testToolSignal, callId: ToolCallId('project-a'), name: 'mcp__srv__find_symbol',
+    const callA = executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('project-a'), name: 'mcp__srv__find_symbol',
       arguments: { symbol: 'A' }, agent: agentOn('vision', projectA) as never,
     })
     await activationStarted.promise
-    const callB = ctx.tools.execute({
-      signal: testToolSignal, callId: ToolCallId('project-b'), name: 'mcp__srv__find_symbol',
+    const callB = executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('project-b'), name: 'mcp__srv__find_symbol',
       arguments: { symbol: 'B' }, agent: agentOn('vision', projectB) as never,
     })
 
@@ -475,9 +475,9 @@ describe('tool execution', () => {
     const info = vi.spyOn(ctx.logger, 'info').mockImplementation(() => undefined)
     const client = createMockClient([{ name: 'contract', inputSchema: { type: 'object' } }])
     await syncTools(client as never, ctx, defaultOpts, new Map())
-    await ctx.tools.execute({
+    await executeToolFixture(ctx, {
       signal: testToolSignal,
-      callId: ToolCallId('contract-call'),
+      callId: brandString<ToolCallId>('contract-call'),
       name: 'mcp__srv__contract',
       arguments: { secret: 'must not be logged' },
     })

@@ -14,7 +14,7 @@ function runtimeFile(path: string): string {
 
 describe('packaged DSH headless-process artifacts', () => {
   it('passes the prepackage gate against the generated runtime', () => {
-    expect(verifyHeadlessRuntime(runtimeRoot)).toEqual({ checked: 23 })
+    expect(verifyHeadlessRuntime(runtimeRoot)).toEqual({ checked: 22 })
   })
 
   it('rejects a packaged runtime missing the persistent PowerShell hide default', () => {
@@ -58,7 +58,6 @@ describe('packaged DSH headless-process artifacts', () => {
     ['packages/ssh/ssh/lib/index.js', 2, 'SSH command and transport children'],
     ['packages/subprocess/subprocess-local/lib/index.js', 1, 'ordinary subprocess fallback'],
     ['packages/host/directory-picker-native/lib/index.js', 2, 'native dialog helper'],
-    ['packages/llm/llm/lib/index.js', 1, 'OCR worker'],
     ['native/system/packages/entry/lib/index.js', 1, 'Landlock probe'],
     ['apps/desktop/src/host-process.ts', 1, 'desktop Host process'],
     ['apps/desktop/src/login-shell-environment.ts', 1, 'desktop login-shell probe'],

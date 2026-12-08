@@ -612,8 +612,7 @@ describe('Web session model selection', () => {
     }))
     expect(refused).toMatchObject({ ok: false, error: { code: 'session/model-unavailable' } })
     expect(followup).not.toHaveBeenCalled()
-    const unavailableCatalog = await buildModelCatalog(ctx)
-    expect(unavailableCatalog.routableProviders.includes(currentSelection(ctx, sessionId).provider)).toBe(false)
+    expect(ctx.llm.listProviders().some(provider => provider.id === currentSelection(ctx, sessionId).provider)).toBe(false)
 
     expect(await remote.selectModel(request({
       sessionId, provider: 'deepseek-official', model: 'unlisted-but-served',

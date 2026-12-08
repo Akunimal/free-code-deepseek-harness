@@ -1,0 +1,129 @@
+diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx
+index 1e818fec78d..1a5c40ed44d 100644
+--- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx
++++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/ModelSelect.tsx
+@@ -162,6 +162,11 @@ export function ModelSelect(
+     }
+   }, [])
+ 
++  useEffect(() => {
++    if (state.notice == null) return
++    setToast({ seq: ++toastSeq.current, text: state.notice.text })
++  }, [state.notice?.seq, state.notice?.text])
++
+   const accountProviderName = t('provider.account')
+   const groups = useMemo(() => orderModelProviders(state.groups).map(group => ({
+     ...group,
+diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/directory.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/directory.ts
+index 859ba6b4a0e..0465b92e00d 100644
+--- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/directory.ts
++++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/directory.ts
+@@ -35,6 +35,8 @@ export interface ModelDirectoryState {
+   pending: ModelSelection | null
+   /** Whole-request or selection failure text; null when none. */
+   error: string | null
++  /** Transient UI toast notice (e.g. automatic quota fallback); null when none. */
++  notice?: { seq: number; text: string } | null
+ }
+ 
+ /**
+@@ -50,11 +52,12 @@ export function modelSelectable(address: SubagentAddress | undefined): boolean {
+ export class ModelDirectory {
+   /** The shared snapshot both entries render from (uSES-safe store). */
+   readonly store: SnapshotStore<ModelDirectoryState> = createSnapshotStore<ModelDirectoryState>({
+-    current: null, routable: null, groups: [], failures: [], status: 'idle', pending: null, error: null,
++    current: null, routable: null, groups: [], failures: [], status: 'idle', pending: null, error: null, notice: null,
+   })
+ 
+   /** Latest selection operation wins; an older response never overwrites a newer one. */
+   private generation = 0
++  private noticeSeq = 0
+   private disposed = false
+   private readonly unsubscribeCatalog: () => void
+   private readonly unsubscribeSelection: () => void
+@@ -134,6 +137,12 @@ export class ModelDirectory {
+     return { ok: true, value: undefined }
+   }
+ 
++  /** Publish a transient UI toast notice through the shared directory snapshot. */
++  announce(text: string): void {
++    if (this.disposed) return
++    this.store.update((s) => { s.notice = { seq: ++this.noticeSeq, text } })
++  }
++
+   /**
+    * Invalidate an in-flight selection response from the previous Host generation.
+    */
+@@ -183,6 +192,7 @@ export class ModelDirectory {
+         status: catalog.status === 'error' ? 'error' : 'loading',
+         pending: this.store.getSnapshot().pending,
+         error: catalog.error,
++        notice: this.store.getSnapshot().notice,
+       })
+       return
+     }
+@@ -200,6 +210,7 @@ export class ModelDirectory {
+         : 'ready',
+       pending: this.store.getSnapshot().pending,
+       error: null,
++      notice: this.store.getSnapshot().notice,
+     })
+   }
+ }
+diff --git a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
+index 42f3c34c5dc..870a76f8e73 100644
+--- a/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
++++ b/vendor/deepseek-harness/packages/client/ui-model-selection/src/client/service.ts
+@@ -153,7 +153,52 @@ export class ModelDirectoryResolver extends Service {
+     const unsubscribeDirectory = directory.store.subscribe(syncComposerBlock)
+     const unsubscribeBlock = blockStore.subscribe(syncComposerBlock)
+     syncComposerBlock()
++
++    let handlingQuota = false
++    const unsubscribeQuota = binding.eventSource.subscribe(() => {
++      const change = binding.eventSource.getSnapshot().change
++      if (change.kind !== 'append' || handlingQuota) return
++      const failure = change.entries
++        .map(({ event }) => (event.type === 'turn/end' && event.data.reason.kind === 'error' ? event.data.reason.error : null))
++        .find((err): err is { code: string; message: string } => {
++          if (!err) return false
++          if (err.code === 'QUOTA' || err.code === 'ACCOUNT_QUOTA') return true
++          const msg = err.message ?? ''
++          return /model_not_found|model_retired|was not found in the upstream|\b404\b|\b410\b/iu.test(msg)
++        })
++      if (!failure) return
++      const isQuota = failure.code === 'QUOTA' || failure.code === 'ACCOUNT_QUOTA'
++      const current = directory.store.getSnapshot().current
++      if (current?.provider !== 'freecode-opencode') return
++      const bridge = (globalThis as unknown as {
++        freecode?: {
++          models?: {
++            pickQuotaFallback?: (modelId: string) => Promise<{
++              ok: boolean; model?: string; contextWindow?: number; previousModel: string
++            }>
++          }
++        }
++      }).freecode?.models
++      if (!bridge?.pickQuotaFallback) return
++      handlingQuota = true
++      void bridge.pickQuotaFallback(current.model).then(async (res) => {
++        if (res.ok && res.model) {
++          const switched = await directory.select({ provider: 'freecode-opencode', model: res.model })
++          if (switched.ok) {
++            const ctxSuffix = res.contextWindow && res.contextWindow > 0
++              ? ` (${Math.round(res.contextWindow / 1024)}k ctx)`
++              : ''
++            const prefix = isQuota ? 'Cuota agotada' : 'Modelo no disponible'
++            directory.announce(`${prefix} en ${res.previousModel} → cambiado a ${res.model}${ctxSuffix}`)
++          }
++        } else {
++          directory.announce(`Sin otro modelo gratuito disponible tras fallo en ${res.previousModel}.`)
++        }
++      }).catch(() => undefined).finally(() => { handlingQuota = false })
++    })
++
+     actx.effect(() => () => {
++      unsubscribeQuota()
+       unsubscribeDirectory()
+       unsubscribeBlock()
+       if (ownedBlock !== undefined && blockStore.getSnapshot() === ownedBlock) {

@@ -22,7 +22,7 @@ import type {
   SessionProjectionBaseline,
 } from '../types.ts'
 import { tailPageStart } from './sessions/buffered-pages.ts'
-import type { SessionHandleReadRecovery } from '@deepseek-ai/dsh-session-persistence'
+import type { SessionHandleReadRecovery } from '@deepseek-ai/dsh-session-persistence/recovery'
 import {
   historyEntries,
   historyRecordFirstSeq,

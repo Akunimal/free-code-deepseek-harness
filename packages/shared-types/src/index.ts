@@ -62,6 +62,7 @@ export const IpcChannels = {
   modelsRefresh: 'models:refresh',
   modelsRefreshState: 'models:refreshState',
   modelsGetRefreshState: 'models:getRefreshState',
+  modelsPickQuotaFallback: 'models:pickQuotaFallback',
   settingsOpenFolder: 'settings:openFolder',
   mcpGetState: 'mcp:getState',
   mcpSetEnabled: 'mcp:setEnabled',
@@ -79,6 +80,7 @@ export interface IpcPayloads {
   [IpcChannels.modelsRefresh]: void;
   [IpcChannels.modelsRefreshState]: ModelCatalogRefreshState;
   [IpcChannels.modelsGetRefreshState]: void;
+  [IpcChannels.modelsPickQuotaFallback]: string;
   [IpcChannels.settingsOpenFolder]: void;
   [IpcChannels.mcpGetState]: void;
   [IpcChannels.mcpSetEnabled]: { id: string; enabled: boolean };
@@ -88,6 +90,13 @@ export interface IpcPayloads {
   [IpcChannels.localeSet]: { locale: 'zh' | 'en' | 'es' };
 }
 
+export interface QuotaFallbackResult {
+  ok: boolean;
+  model?: string;
+  contextWindow?: number;
+  previousModel: string;
+}
+
 /** The API surface exposed on window.freecode by the preload bridge. */
 export interface FreeCodeApi {
   models: {
@@ -95,6 +104,7 @@ export interface FreeCodeApi {
     onCatalog(cb: (catalog: ModelCatalog) => void): () => void;
     getRefreshState(): Promise<ModelCatalogRefreshState>;
     onRefreshState(cb: (state: ModelCatalogRefreshState) => void): () => void;
+    pickQuotaFallback(currentModelId: string): Promise<QuotaFallbackResult>;
   };
   harness: {
     restart(): Promise<void>;

@@ -369,7 +369,7 @@ export class SessionCommandController {
     const admit = async (): Promise<SessionPromptValue> => {
       try {
         if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
-        const current = this.agents.selectionFor(agent).current
+        const current = agent.model.current()
         if (current !== undefined) {
           // The Session may outlive a provider/model removal or a previous
           // process's bootstrap placeholder. Revalidate immediately before

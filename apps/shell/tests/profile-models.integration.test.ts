@@ -14,7 +14,7 @@ it('updates the real running Host selector and endpoint through profile HMR with
   seedProviders({homeDir: home});
   const proc = launchHidden({ executable: process.platform === 'win32' ? resolve('node_modules/electron/dist/electron.exe') : process.execPath,
     args: [resolve('../../vendor/deepseek-harness/apps/cli/lib/bin.js'), 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'],
-    env: {...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_HOME: home, FREECODE_WEB_MODE: '1', FREECODE_PUBLIC_KEY: 'public'},
+    env: {...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_HOME: home, FREECODE_WEB_MODE: '1', FREECODE_PUBLIC_KEY: 'public', FREECODE_PHOENIX_API_KEY: 'public'},
   }).proc;
   const closed = once(proc, 'close');
   let output = ''; proc.stdout?.on('data', b => { output += b.toString(); }); proc.stderr?.on('data', b => { output += b.toString(); });
@@ -39,7 +39,7 @@ it('updates the real running Host selector and endpoint through profile HMR with
       expect(result.result.ok, JSON.stringify(result)).toBe(true);
       return result.result.value;
     };
-    const freeModels = async (): Promise<string[]> => (await rpc('session/modelCatalog')).groups
+    const freeModels = async (): Promise<string[]> => (await rpc('models/catalog')).groups
       .find((x: any) => x.id === 'freecode-phoenix')?.models.map((x: any) => x.id) ?? [];
     expect(await freeModels()).toEqual([]);
     let ids = ['big-pickle', 'cat-jam-free']; let succeeds = true;

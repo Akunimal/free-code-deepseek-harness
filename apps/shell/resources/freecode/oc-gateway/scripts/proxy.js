@@ -6,7 +6,7 @@ const { ChatCoordinator } = require('./chat-coordinator');
 const { executeGatewayAttempt } = require('./chat-upstream');
 const { appendLog } = require('./log-files');
 const { atomicWriteJson, firstEnabledServerKey } = require('./runtime-config');
-const { sanitizeMimoPayload, resolveSessionId } = require('./mimo-sanitizer');
+const { sanitizeMimoPayload, cleanUpstreamWirePayload, resolveSessionId, assertEgressPayloadClean } = require('./mimo-sanitizer');
 
 // Central Directory Resolution via OC_GATEWAY_HOME
 const GATEWAY_HOME = process.env.OC_GATEWAY_HOME || path.resolve(__dirname, '..');
@@ -127,9 +127,45 @@ const metrics = {
   pool_errors: 0,
   first_event_timeouts: 0,
   unauthorized: 0,
+  tool_leaks_caught: 0,
+  models_retired_410: 0,
+  loop_breaks: 0,
   by_model_ok: Object.create(null),
   by_model_fail: Object.create(null)
 };
+
+function getDynamicFirstContentTimeout(body, baseMs) {
+  const msgCount = Array.isArray(body?.messages) ? body.messages.length : 0;
+  let charLen = 0;
+  if (Array.isArray(body?.messages)) {
+    for (const m of body.messages) {
+      if (typeof m?.content === 'string') charLen += m.content.length;
+      else if (Array.isArray(m?.content)) charLen += JSON.stringify(m.content).length;
+    }
+  }
+  const extraMs = Math.min(30_000, Math.floor(charLen / 8000) * 2000 + Math.floor(msgCount / 10) * 1500);
+  return Math.min(FIRST_CONTENT_BUDGET_MS, Math.max(baseMs, baseMs + extraMs));
+}
+
+const sessionLoopState = new Map();
+function trackAndCheckLoop(sessionId, body) {
+  if (!sessionId || !Array.isArray(body?.messages) || body.messages.length < 4) return null;
+  const lastAssistant = [...body.messages].reverse().find(m => m?.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0);
+  if (!lastAssistant) return null;
+  const sig = JSON.stringify(lastAssistant.tool_calls.map(tc => [tc?.function?.name, tc?.function?.arguments]));
+  const prev = sessionLoopState.get(sessionId);
+  if (prev && prev.sig === sig) {
+    prev.count += 1;
+    prev.ts = Date.now();
+    if (prev.count >= 8) {
+      return `Loop circuit breaker tripped for session (${prev.count} identical consecutive tool calls)`;
+    }
+  } else {
+    if (sessionLoopState.size > 512) sessionLoopState.delete(sessionLoopState.keys().next().value);
+    sessionLoopState.set(sessionId, { sig, count: 1, ts: Date.now() });
+  }
+  return null;
+}
 function countModel(map, model) {
   const key = typeof model === 'string' ? model.slice(0, 256) : '';
   if (!key) return;
@@ -435,7 +471,14 @@ function handleChatCompletion(clientReq, clientRes, requestPath = '/v1/chat/comp
       return;
     }
 
-    const sanitizedBody = sanitizeMimoPayload(parsedBody);
+    const sanitizedBody = cleanUpstreamWirePayload(sanitizeMimoPayload(parsedBody));
+    try {
+      assertEgressPayloadClean(sanitizedBody, { allowNativeTools: true, enforceNoInternalUnderscores: true });
+    } catch (err) {
+      finish({ outcome: 'rejected', status: 400 }, 'egress_payload_invalid');
+      sendError(clientRes, 400, err.message);
+      return;
+    }
     model = sanitizedBody.model;
     const sanitizedPayload = Buffer.from(JSON.stringify(sanitizedBody), 'utf8');
 
@@ -445,9 +488,17 @@ function handleChatCompletion(clientReq, clientRes, requestPath = '/v1/chat/comp
     upstreamHeaders['content-length'] = String(sanitizedPayload.length);
     upstreamHeaders['accept-encoding'] = 'identity';
     upstreamHeaders['x-session-id'] = resolveSessionId(upstreamHeaders, sanitizedBody);
+    const loopReason = trackAndCheckLoop(upstreamHeaders['x-session-id'], sanitizedBody);
+    if (loopReason) {
+      metrics.loop_breaks++;
+      finish({ outcome: 'rejected', status: 429 }, 'loop_circuit_breaker');
+      sendError(clientRes, 429, loopReason, { 'Retry-After': '5' });
+      return;
+    }
     const internalKey = getGatewayInternalKey();
     if (internalKey) upstreamHeaders.authorization = `Bearer ${internalKey}`;
 
+    const dynamicDirectTimeoutMs = getDynamicFirstContentTimeout(sanitizedBody, DIRECT_FIRST_CONTENT_TIMEOUT_MS);
     const submitted = chatCoordinator.submit({
       requestId,
       model,
@@ -463,12 +514,14 @@ function handleChatCompletion(clientReq, clientRes, requestPath = '/v1/chat/comp
       cloudflareAvailable: false,
       vercelAvailable: false,
       routes: ['direct', 'pool'],
-      directTimeoutMs: DIRECT_FIRST_CONTENT_TIMEOUT_MS,
-      poolTimeoutMs: POOL_FIRST_EVENT_TIMEOUT_MS
+      directTimeoutMs: dynamicDirectTimeoutMs,
+      poolTimeoutMs: Math.max(POOL_FIRST_EVENT_TIMEOUT_MS, dynamicDirectTimeoutMs)
     });
     cancelQueuedRequest = submitted.cancel;
     const result = await submitted.promise;
     const finalResult = result || { outcome: 'local_unavailable', status: 503 };
+    if (finalResult.detail === 'tool_leak_detected') metrics.tool_leaks_caught++;
+    if (finalResult.status === 410) metrics.models_retired_410++;
     finish(finalResult, finalResult.detail || finalResult.outcome);
     if (clientRes.destroyed || clientRes.writableEnded) return;
 

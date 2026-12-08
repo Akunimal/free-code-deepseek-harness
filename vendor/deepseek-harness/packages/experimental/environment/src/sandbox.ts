@@ -110,7 +110,7 @@ export function probeRunner(runner: EnvironmentSandboxRunner): boolean {
   switch (runner) {
     case 'bwrap': {
       const probe = spawnSync('bwrap', [...bwrapProfileArgs({ mode: 'read-only', workspaceRoot: '/' }), '--', 'true'], {
-        timeout: PROBE_TIMEOUT_MS, stdio: 'ignore',
+        timeout: PROBE_TIMEOUT_MS, stdio: 'ignore', windowsHide: true,
       })
       return probe.status === 0
     }

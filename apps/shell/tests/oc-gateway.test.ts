@@ -12,7 +12,6 @@ import {
   detectSystemCapabilities,
   getOptimalPoolSize,
   GatewayManager,
-  syncScriptsFromLocalAI,
   type OcGatewayRuntimeConfigs,
 } from '../src/main/oc-gateway.js';
 import { launchHiddenSync } from '../src/main/freecode-launcher.js';
@@ -205,20 +204,6 @@ describe('oc-gateway supervisor utilities', () => {
     expect(getOptimalPoolSize({ cpuCores: 2, memoryGB: 4, networkSpeed: 'slow' })).toBe(4);
     expect(getOptimalPoolSize({ cpuCores: 8, memoryGB: 16, networkSpeed: 'medium' })).toBe(8);
     expect(getOptimalPoolSize({ cpuCores: 16, memoryGB: 32, networkSpeed: 'fast' })).toBe(16);
-  });
-
-  it('syncScriptsFromLocalAI writes metadata and copies available scripts', async () => {
-    const targetDir = join(tempDir, 'synced-scripts');
-    mkdirSync(targetDir, { recursive: true });
-
-    await syncScriptsFromLocalAI(targetDir);
-
-    const metaFile = join(targetDir, 'sync-metadata.json');
-    expect(existsSync(metaFile)).toBe(true);
-    const meta = JSON.parse(readFileSync(metaFile, 'utf8'));
-    expect(meta.version).toBe('2.1.0');
-    expect(meta.sourceHash).toBe('local-ai-1.4.5');
-    expect(meta.files).toContain('proxy.js');
   });
 
   it('GatewayManager initializes and cleans up health monitoring', async () => {

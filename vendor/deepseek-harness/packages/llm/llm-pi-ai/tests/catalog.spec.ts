@@ -598,7 +598,7 @@ describe('catalog routes with per-model configuration', () => {
     expect(info.context).toEqual({ contextWindow: 1_048_576 })
     expect(info.maxOutputTokens).toBe(393_216)
     expect(info.defaultMaxTokens).toBeUndefined()
-    expect(info.reasoning?.defaultEffort).toBe(ReasoningEffortId('high'))
+    expect(info.reasoning?.defaultEffort).toBe(brandString<ReasoningEffortId>('high'))
   })
 
   it('adds a model the installed catalog does not describe to a catalog route', async () => {

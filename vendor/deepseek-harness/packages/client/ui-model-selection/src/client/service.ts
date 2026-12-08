@@ -153,7 +153,52 @@ export class ModelDirectoryResolver extends Service {
     const unsubscribeDirectory = directory.store.subscribe(syncComposerBlock)
     const unsubscribeBlock = blockStore.subscribe(syncComposerBlock)
     syncComposerBlock()
+
+    let handlingQuota = false
+    const unsubscribeQuota = binding.eventSource.subscribe(() => {
+      const change = binding.eventSource.getSnapshot().change
+      if (change.kind !== 'append' || handlingQuota) return
+      const failure = change.entries
+        .map(({ event }) => (event.type === 'turn/end' && event.data.reason.kind === 'error' ? event.data.reason.error : null))
+        .find((err): err is { code: string; message: string } => {
+          if (!err) return false
+          if (err.code === 'QUOTA' || err.code === 'ACCOUNT_QUOTA') return true
+          const msg = err.message ?? ''
+          return /model_not_found|model_retired|was not found in the upstream|\b404\b|\b410\b/iu.test(msg)
+        })
+      if (!failure) return
+      const isQuota = failure.code === 'QUOTA' || failure.code === 'ACCOUNT_QUOTA'
+      const current = directory.store.getSnapshot().current
+      if (current?.provider !== 'freecode-opencode') return
+      const bridge = (globalThis as unknown as {
+        freecode?: {
+          models?: {
+            pickQuotaFallback?: (modelId: string) => Promise<{
+              ok: boolean; model?: string; contextWindow?: number; previousModel: string
+            }>
+          }
+        }
+      }).freecode?.models
+      if (!bridge?.pickQuotaFallback) return
+      handlingQuota = true
+      void bridge.pickQuotaFallback(current.model).then(async (res) => {
+        if (res.ok && res.model) {
+          const switched = await directory.select({ provider: 'freecode-opencode', model: res.model })
+          if (switched.ok) {
+            const ctxSuffix = res.contextWindow && res.contextWindow > 0
+              ? ` (${Math.round(res.contextWindow / 1024)}k ctx)`
+              : ''
+            const prefix = isQuota ? 'Cuota agotada' : 'Modelo no disponible'
+            directory.announce(`${prefix} en ${res.previousModel} → cambiado a ${res.model}${ctxSuffix}`)
+          }
+        } else {
+          directory.announce(`Sin otro modelo gratuito disponible tras fallo en ${res.previousModel}.`)
+        }
+      }).catch(() => undefined).finally(() => { handlingQuota = false })
+    })
+
     actx.effect(() => () => {
+      unsubscribeQuota()
       unsubscribeDirectory()
       unsubscribeBlock()
       if (ownedBlock !== undefined && blockStore.getSnapshot() === ownedBlock) {

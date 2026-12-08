@@ -54,8 +54,6 @@ describe('stack-aware patch replay', () => {
     const root = resolve(import.meta.dirname, '../../..');
     const patchDir = join(root, 'patches/upstream');
     const manifest = JSON.parse(readFileSync(join(patchDir, 'upstream-patches.json'), 'utf8'));
-    expect(manifest.patches.find((entry: { file: string }) => entry.file === '174-freecode-model-route-selection-ack.patch'))
-      .toMatchObject({ order: 174 });
     expect(manifest.patches.find((entry: { file: string }) => entry.file === '175-freecode-model-block-reentrancy-guard.patch'))
       .toMatchObject({ order: 175 });
     expect(manifest.patches.find((entry: { file: string }) => entry.file === '176-freecode-model-catalog-refresh-status.patch'))
@@ -64,8 +62,8 @@ describe('stack-aware patch replay', () => {
       .toMatchObject({ order: 177 });
     expect(manifest.patches.find((entry: { file: string }) => entry.file === '178-freecode-model-capabilities.patch'))
       .toMatchObject({ order: 178 });
-    expect(manifest.patches.find((entry: { file: string }) => entry.file === '179-freecode-filter-tsdown-workspaces.patch'))
-      .toMatchObject({ order: 179 });
+    expect(manifest.patches.find((entry: { file: string }) => entry.file === '185-freecode-023-alpha4-compat.patch'))
+      .toMatchObject({ order: 185 });
     const result = verifyOverlappingAppliedPatches({
       root,
       patchDir,

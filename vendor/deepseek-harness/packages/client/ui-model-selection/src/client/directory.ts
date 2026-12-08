@@ -35,6 +35,8 @@ export interface ModelDirectoryState {
   pending: ModelSelection | null
   /** Whole-request or selection failure text; null when none. */
   error: string | null
+  /** Transient UI toast notice (e.g. automatic quota fallback); null when none. */
+  notice?: { seq: number; text: string } | null
 }
 
 /**
@@ -50,11 +52,12 @@ export function modelSelectable(address: SubagentAddress | undefined): boolean {
 export class ModelDirectory {
   /** The shared snapshot both entries render from (uSES-safe store). */
   readonly store: SnapshotStore<ModelDirectoryState> = createSnapshotStore<ModelDirectoryState>({
-    current: null, routable: null, groups: [], failures: [], status: 'idle', pending: null, error: null,
+    current: null, routable: null, groups: [], failures: [], status: 'idle', pending: null, error: null, notice: null,
   })
 
   /** Latest selection operation wins; an older response never overwrites a newer one. */
   private generation = 0
+  private noticeSeq = 0
   private disposed = false
   private readonly unsubscribeCatalog: () => void
   private readonly unsubscribeSelection: () => void
@@ -134,6 +137,12 @@ export class ModelDirectory {
     return { ok: true, value: undefined }
   }
 
+  /** Publish a transient UI toast notice through the shared directory snapshot. */
+  announce(text: string): void {
+    if (this.disposed) return
+    this.store.update((s) => { s.notice = { seq: ++this.noticeSeq, text } })
+  }
+
   /**
    * Invalidate an in-flight selection response from the previous Host generation.
    */
@@ -183,6 +192,7 @@ export class ModelDirectory {
         status: catalog.status === 'error' ? 'error' : 'loading',
         pending: this.store.getSnapshot().pending,
         error: catalog.error,
+        notice: this.store.getSnapshot().notice,
       })
       return
     }
@@ -200,6 +210,7 @@ export class ModelDirectory {
         : 'ready',
       pending: this.store.getSnapshot().pending,
       error: null,
+      notice: this.store.getSnapshot().notice,
     })
   }
 }
